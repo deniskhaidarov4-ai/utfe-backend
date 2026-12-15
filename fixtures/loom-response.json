@@ -1,0 +1,168 @@
+{
+  "type": "FeatureCollection",
+  "properties": {
+    "engine": "loom",
+    "stage": [
+      "topo",
+      "loom",
+      "octi"
+    ],
+    "requestedTier": "cloud-free",
+    "tier": "cloud-free",
+    "cached": false
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          55.9610988335,
+          54.7351948135
+        ]
+      },
+      "properties": {
+        "id": "cs_16736b96c9eb53ba",
+        "station_id": "cs_16736b96c9eb53ba",
+        "station_label": "Гостиный двор",
+        "label": "Гостиный двор",
+        "waypoint": false,
+        "explicitGroup": false,
+        "members": [
+          "a1",
+          "a2"
+        ],
+        "bidirectional": true,
+        "oneWay": false,
+        "throughService": false,
+        "routeIds": [
+          "Op||R1"
+        ],
+        "deg": "1",
+        "deg_in": "1",
+        "deg_out": "1",
+        "restored": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          55.9610988335,
+          54.7473797093
+        ]
+      },
+      "properties": {
+        "id": "cs_e70c2de5ec54d3c1",
+        "station_id": "cs_e70c2de5ec54d3c1",
+        "station_label": "Центральный рынок",
+        "label": "Центральный рынок",
+        "waypoint": false,
+        "explicitGroup": false,
+        "members": [
+          "b"
+        ],
+        "bidirectional": false,
+        "oneWay": true,
+        "throughService": true,
+        "routeIds": [
+          "Op||R1"
+        ],
+        "deg": "2",
+        "deg_in": "2",
+        "deg_out": "2",
+        "restored": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          55.9610988335,
+          54.75956094
+        ]
+      },
+      "properties": {
+        "id": "cs_e60c2c52eb54d22e",
+        "station_id": "cs_e60c2c52eb54d22e",
+        "station_label": "Парк",
+        "label": "Парк",
+        "waypoint": false,
+        "explicitGroup": false,
+        "members": [
+          "c"
+        ],
+        "bidirectional": false,
+        "oneWay": true,
+        "throughService": false,
+        "routeIds": [
+          "Op||R1"
+        ],
+        "deg": "1",
+        "deg_in": "1",
+        "deg_out": "1",
+        "restored": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            55.9610988335,
+            54.7351948135
+          ],
+          [
+            55.9610988335,
+            54.7473797093
+          ]
+        ]
+      },
+      "properties": {
+        "dbg_lines": "R1",
+        "from": "cs_16736b96c9eb53ba",
+        "id": "0x563cf87911c0",
+        "lines": [
+          {
+            "color": "e11a2a",
+            "id": "Op||R1",
+            "label": "R1"
+          }
+        ],
+        "to": "cs_e70c2de5ec54d3c1"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            55.9610988335,
+            54.7473797093
+          ],
+          [
+            55.9610988335,
+            54.75956094
+          ]
+        ]
+      },
+      "properties": {
+        "dbg_lines": "R1",
+        "from": "cs_e70c2de5ec54d3c1",
+        "id": "0x563cf878ff20",
+        "lines": [
+          {
+            "color": "e11a2a",
+            "id": "Op||R1",
+            "label": "R1"
+          }
+        ],
+        "to": "cs_e60c2c52eb54d22e"
+      }
+    }
+  ]
+}

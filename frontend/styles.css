@@ -1,0 +1,733 @@
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; display: flex; height: 100vh; background-color: #f8f9fa; --role-color: initial; }
+/* Role color overrides: set per-role via inline style in the app code */
+#sidebar { width: 440px; background: white; padding: 20px; box-shadow: 2px 0 10px rgba(0,0,0,0.1); display: flex; flex-direction: column; gap: 15px; overflow-y: auto; z-index: 1000; flex-shrink: 0; }
+
+/* ── 2.4.7 — the tab shell: one surface, every tab, one stage ──────────────────
+   The map is NOT hidden with display:none: tab panels overlap in one absolutely
+   positioned stage and inactive panels only lose visibility, so Leaflet's container
+   keeps its measured size and the single map instance never has to be rebuilt. */
+#stage { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: #fff; }
+/* Seven tabs are wider than a narrow window: the bar scrolls rather than clipping the last two, and a
+   button never shrinks below its label (a squeezed tab is a tab nobody can read). */
+#tabBar { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: #f1f3f5; border-bottom: 1px solid #dee2e6; overflow-x: auto; overflow-y: hidden; }
+.tab-btn { flex: 0 0 auto; white-space: nowrap; padding: 8px 16px; font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; background: transparent; color: #495057; cursor: pointer; }
+.tab-btn:hover { background: #e9ecef; color: #212529; }
+.tab-btn.is-active { background: #fff; color: #0d6efd; border-color: #dee2e6; margin-bottom: -1px; padding-bottom: 9px; }
+#tabPanels { position: relative; flex: 1 1 auto; min-height: 0; }
+.tab-panel { position: absolute; inset: 0; overflow: auto; background: #fff; visibility: hidden; pointer-events: none; z-index: 1; }
+.tab-panel.is-active { visibility: visible; pointer-events: auto; z-index: 2; }
+/* Schemes tab: controls left, live SVG preview right, stop list under the preview. */
+.schemes-layout { display: flex; gap: 14px; height: 100%; padding: 14px 18px; box-sizing: border-box; }
+.schemes-controls { flex: 0 0 320px; width: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; color: #343a40; }
+.schemes-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.scheme-preview { flex: 1 1 auto; min-height: 240px; overflow: hidden; border: 1px solid #dee2e6; border-radius: 8px; background: #f8f9fa; position: relative; }
+.scheme-preview svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.scheme-preview svg:active { cursor: grabbing; }
+.scheme-stop-list { flex: 0 0 auto; max-height: 180px; overflow-y: auto; border: 1px solid #dee2e6; border-radius: 8px; background: #fff; padding: 6px 8px; font-size: 12px; }
+.scheme-stop-list .scheme-stop-row { display: flex; align-items: center; gap: 6px; padding: 3px 2px; border-bottom: 1px solid #f1f3f5; flex-wrap: wrap; }
+.scheme-stop-list .scheme-stop-row.is-selected { background: #e7f5ff; }
+.schemes-controls .scheme-field { display: flex; flex-direction: column; gap: 4px; }
+.schemes-controls .scheme-field-label { font: 700 10px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #868e96; }
+.schemes-controls select, .schemes-controls input[type="text"], .schemes-controls input[type="search"] { width: 100%; box-sizing: border-box; padding: 5px 7px; font-size: 12.5px; border: 1px solid #ced4da; border-radius: 5px; background: #fff; }
+.schemes-controls input[type="range"] { width: 100%; }
+.scheme-checklist { max-height: 220px; overflow-y: auto; border: 1px solid #dee2e6; border-radius: 6px; padding: 5px 7px; background: #fff; }
+.scheme-checklist .scheme-route-row { display: flex; align-items: center; gap: 6px; padding: 2.5px 0; }
+.scheme-checklist .scheme-route-row input[type="color"] { width: 26px; height: 20px; padding: 0; border: 1px solid #ced4da; border-radius: 4px; background: none; }
+.scheme-checklist .scheme-dest { color: #868e96; font-size: 11px; }
+.scheme-btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.scheme-note { font-size: 11.5px; color: #868e96; line-height: 1.4; }
+.scheme-osm-note { font-size: 11.5px; color: #b02a37; }
+@media (max-width: 860px) { .schemes-layout { flex-direction: column; height: auto; } .schemes-controls { flex: 0 0 auto; width: auto; } .scheme-preview { min-height: 320px; } }
+/* 2.5.1 — the scenario bar: one line that belongs to the workspace, not to a tab. It stays out of
+   the scrolling panel so switching scenarios does not depend on which view is open. The note is
+   deliberately quiet: the active name and rollback point are state, not an alert. */
+.scenario-bar { flex: 0 0 auto; padding: 7px 10px 8px; background: #fff; border-bottom: 1px solid #dee2e6; box-shadow: 0 1px 0 rgba(0,0,0,0.03); }
+.scenario-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.scenario-kicker { font: 700 10px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #868e96; margin-right: 2px; }
+#scenarioSelect { flex: 0 1 240px; width: auto; min-width: 150px; padding: 5px 7px; font-size: 12px; font-weight: 600; border-radius: 5px; color: #343a40; }
+.scenario-btn { flex: 0 0 auto; padding: 5px 8px; border: 1px solid #ced4da; border-radius: 5px; background: #f8f9fa; color: #495057; font: 600 11px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; cursor: pointer; white-space: nowrap; }
+.scenario-btn:hover:not(:disabled) { background: #e9ecef; color: #212529; }
+.scenario-btn:focus-visible { outline: 2px solid #0d6efd; outline-offset: 1px; }
+.scenario-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.scenario-btn.is-primary { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+.scenario-btn.is-primary:hover:not(:disabled) { background: #0b5ed7; border-color: #0b5ed7; }
+.scenario-btn.is-danger { color: #b02a37; border-color: #e5c1c5; background: #fff5f5; }
+.scenario-btn.is-danger:hover:not(:disabled) { background: #f8d7da; }
+.scenario-btn.is-ghost { margin-left: auto; color: #0d6efd; border-color: #cfe2ff; background: #f5f9ff; }
+.scenario-btn.is-ghost:hover:not(:disabled) { background: #e7f1ff; }
+.scenario-spacer { flex: 1 1 0; min-width: 0; }
+.scenario-note { margin-top: 5px; font-size: 11px; line-height: 1.35; color: #6c757d; min-height: 15px; }
+.scenario-bar.is-busy { opacity: 0.75; }
+@media (max-width: 720px) {
+  .scenario-bar { padding: 6px 7px 7px; }
+  #scenarioSelect { flex-basis: 170px; min-width: 130px; }
+  .scenario-btn { padding: 5px 7px; }
+  .scenario-note { font-size: 10.5px; }
+}
+/* 2.4.7 — ONE playback surface docked UNDER the map, not floating over it.
+   Before the merge the animation card sat on the map's bottom-left corner; at laptop height it
+   covered the picture it was explaining. The map panel is a column now: the map keeps the flex
+   remainder (and still fills the tab), the controls take their own strip, so the clock is always
+   visible and the map is never covered. The strip adds no scroll container of its own: it is sized
+   by its content, and only the sidebar (as before) scrolls the page. */
+#tabPanel-map { display: flex; flex-direction: column; overflow: hidden; background: #e9ecef; }
+#map { position: relative; flex: 1 1 auto; min-height: 0; width: auto; height: auto; }
+#animationPanelHost { position: relative; left: auto; right: auto; bottom: auto; z-index: 460; flex: 0 0 auto; width: 100%; max-height: none; }
+h2, h3 { margin-top: 0; color: #212529; font-size: 18px; }
+
+/* Foldable Sections */
+.section-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; padding: 5px 0; border-bottom: 1px solid #dee2e6; margin-bottom: 10px;}
+.section-header h2, .section-header h3 { margin: 0; }
+.section-content { display: flex; flex-direction: column; gap: 10px; }
+.section-content.collapsed { display: none; }
+
+/* Global Settings */
+.global-settings { display: flex; justify-content: space-between; align-items: center; background: #f1f3f5; padding: 10px; border-radius: 6px; font-size: 13px; font-weight: bold; flex-wrap: wrap; gap: 10px;}
+.global-settings select { width: auto; padding: 4px; font-size: 12px; }
+.checkbox-group { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+
+/* Route Selector Styles */
+.route-selector { display: flex; gap: 5px; margin-bottom: 10px; flex-wrap: wrap; }
+select { flex-grow: 1; padding: 8px; border-radius: 6px; border: 1px solid #ced4da; font-weight: bold; color: #495057; min-width: 150px; }
+.action-btn { background: #0d6efd; width: auto; padding: 8px 12px; white-space: nowrap; font-size: 13px; border-radius: 6px; border: none; color: white; cursor: pointer; font-weight: bold; transition: background 0.2s; display: flex; align-items: center; justify-content: center;}
+.action-btn:hover { background: #0b5ed7; }
+.action-btn.secondary { background: #6c757d; }
+.action-btn.secondary:hover { background: #5c636a; }
+.action-btn.warning { background: #fd7e14; }
+.action-btn.warning:hover { background: #e36a0b; }
+
+/* Mode Toggle (3-way) */
+.mode-toggle-container { display: flex; width: 100%; gap: 5px; margin-bottom: 5px; }
+.mode-btn { flex: 1; padding: 8px 4px; font-size: 12px; border-radius: 6px; border: 1px solid #ced4da; background: #f8f9fa; color: #495057; cursor: pointer; font-weight: bold; transition: all 0.15s; display: flex; align-items: center; justify-content: center; gap: 4px;}
+.mode-btn:hover { background: #e9ecef; }
+.mode-btn.active { background: #0d6efd; color: white; border-color: #0d6efd; }
+
+.tree-container { display: flex; flex-direction: column; gap: 8px; max-height: 250px; overflow-y: auto; padding: 8px; background: #f8f9fa; border-radius: 6px; border: 1px solid #e9ecef;}
+.operator-group { background: white; border-radius: 6px; border: 1px solid #dee2e6; padding: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+.operator-header { display: flex; align-items: center; gap: 8px; font-weight: bold; color: #212529; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid #f1f3f5; }
+.operator-header input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+.operator-header label { cursor: pointer; flex-grow: 1; font-size: 14px; margin: 0; }
+
+.route-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px; margin-top: 2px; border-radius: 4px; cursor: pointer; transition: background 0.1s; }
+.route-item:hover { background: #f1f3f5; }
+.route-item input[type="checkbox"] { width: 14px; height: 14px; cursor: pointer; }
+.route-item label { font-weight: normal; margin: 0; cursor: pointer; flex-grow: 1; color: #495057; display: flex; align-items: center; gap: 5px; overflow: hidden; }
+.route-item.active-route { background: #e7f1ff; border-left: 3px solid #0d6efd; }
+
+.route-actions { display: flex; gap: 2px; align-items: center; flex-shrink: 0; }
+.route-action-btn { cursor: pointer; font-size: 13px; padding: 1px 3px; border-radius: 3px; transition: background 0.1s; user-select: none; line-height: 1; }
+.route-action-btn:hover { background: #e2e6ea; }
+
+.psm-option { padding: 8px 12px; border: 1px solid #ced4da; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 13px; transition: all 0.15s; }
+.psm-option:hover { background: #f8f9fa; }
+.psm-option.selected { border-color: #0d6efd; background: #e7f1ff; font-weight: bold; color: #0d6efd; }
+.psm-option input[type="radio"] { margin: 0; cursor: pointer; }
+
+.badge { font-size: 10px; padding: 2px 6px; border-radius: 10px; font-weight: bold; color: white; cursor: pointer; display: inline-block; margin-left: 4px; }
+.badge.current { background: #198754; }
+.badge.proposed { background: #6c757d; }
+
+.stop-list-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 4px; font-size: 13px; border-bottom: 1px solid #f1f3f5; background: white; }
+.stop-list-item.sortable-ghost { opacity: 0.4; background: #e7f1ff; }
+.drag-handle { cursor: grab; color: #adb5bd; padding: 0 4px; font-size: 14px; }
+.drag-handle:active { cursor: grabbing; }
+.pos-number { font-weight: bold; color: #0d6efd; width: 24px; text-align: center; cursor: pointer; background: #e7f1ff; border-radius: 4px; margin-right: 8px; font-size: 11px; padding: 2px 0; }
+.stop-info { flex-grow: 1; display: flex; flex-direction: column; }
+.stop-actions { display: flex; gap: 4px; align-items: center; }
+.reorder-btn { background: #e9ecef; border: 1px solid #ced4da; color: #495057; padding: 2px 6px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+.reorder-btn:hover:not(:disabled) { background: #dee2e6; }
+.reorder-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.quick-jump-btn { background: #f8f9fa; border: 1px solid #ced4da; color: #495057; padding: 2px 4px; border-radius: 4px; cursor: pointer; font-size: 10px; font-weight: bold; }
+.delete-link { color: #dc3545; cursor: pointer; font-weight: bold; text-decoration: none; font-size: 11px; margin-left: 4px; }
+.delete-link:hover { text-decoration: underline; }
+
+.seg-chevron { cursor: pointer; color: #6c757d; font-size: 10px; transition: transform 0.2s; display: inline-block; }
+.seg-chevron.open { transform: rotate(90deg); color: #0d6efd; }
+.sub-seg-row td { background: #f8f9fa; padding: 4px 8px; font-size: 11px; border-bottom: 1px dashed #dee2e6; }
+.sub-seg-content { display: flex; align-items: center; justify-content: space-between; color: #495057; }
+.sub-seg-edit-btn { cursor: pointer; background: none; border: none; font-size: 14px; padding: 0 4px; }
+.sub-seg-warn-btn { cursor: pointer; background: none; border: none; font-size: 14px; padding: 0 4px; color: #fd7e14; }
+.end-stop-icon { font-size: 12px; cursor: pointer; margin-left: 5px; }
+
+.metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.metric-card { background: #f8f9fa; border: 1px solid #e9ecef; padding: 10px; border-radius: 8px; display: flex; flex-direction: column; justify-content: center; }
+.metric-label { font-size: 11px; text-transform: uppercase; color: #6c757d; font-weight: 600; margin-bottom: 5px; }
+.metric-value { font-size: 20px; font-weight: bold; color: #0d6efd; }
+
+.matrix-container { overflow-x: auto; max-width: 90vw; max-height: 70vh; border: 1px solid #dee2e6; border-radius: 6px; }
+.matrix-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.matrix-table th, .matrix-table td { border: 1px solid #dee2e6; padding: 6px; text-align: center; min-width: 40px; }
+.matrix-table th { background: #f8f9fa; position: sticky; top: 0; z-index: 10; }
+.matrix-table td:first-child { position: sticky; left: 0; background: #f8f9fa; font-weight: bold; text-align: left; z-index: 5; }
+.matrix-table th:first-child { z-index: 15; }
+.matrix-cell-val { font-weight: bold; color: #0d6efd; }
+.matrix-cell-zero { color: #adb5bd; }
+
+/* Demand diagnostics ladder (read-only) */
+.diag-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 10px; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 6px; }
+.diag-field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; text-transform: uppercase; color: #6c757d; font-weight: 600; }
+.modal-content .diag-field input { width: 120px; padding: 5px 7px; font-size: 13px; }
+.diag-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.diag-card { border: 1px solid #e9ecef; background: #fff; border-radius: 6px; padding: 8px 10px; }
+.diag-card-label { font-size: 10px; text-transform: uppercase; color: #6c757d; font-weight: 700; letter-spacing: .02em; }
+.diag-card-value { font-size: 19px; font-weight: 700; color: #0d6efd; line-height: 1.25; }
+.diag-card-sub { font-size: 10px; color: #6c757d; }
+.diag-table-wrap { max-height: 46vh; overflow: auto; border: 1px solid #dee2e6; border-radius: 6px; }
+.diag-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.diag-table th, .diag-table td { border-bottom: 1px solid #e9ecef; padding: 5px 7px; text-align: left; vertical-align: top; }
+.diag-table th { position: sticky; top: 0; background: #f8f9fa; z-index: 2; font-size: 10px; text-transform: uppercase; color: #6c757d; }
+.diag-table tfoot td { font-weight: 700; background: #f8f9fa; border-top: 2px solid #dee2e6; }
+.diag-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.diag-muted { color: #6c757d; font-size: 11px; }
+.diag-note { font-size: 11px; color: #6c757d; line-height: 1.45; padding: 8px 10px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
+.diag-zone-panel { margin-top: 8px; border-left: 3px solid #0d6efd; }
+.diag-heading { margin: 0; font-size: 14px; }
+/* The Stats demand view sorts and filters the ladder's rows from tabs.js, because diagnostics.js
+   owns the numbers and must not grow a second copy of an order. aria-sort is what the caret and the
+   colour read from, so the header announces the order as well as drawing it, and a column whose
+   cells print no figure is never given the affordance at all. */
+.diag-table th.demand-sortable { cursor: pointer; }
+.diag-table th.demand-sortable:hover { color: #0d6efd; }
+.diag-table th.is-sorted { color: #0d6efd; }
+.diag-table th[aria-sort="ascending"]::after { content: " ▲"; }
+.diag-table th[aria-sort="descending"]::after { content: " ▼"; }
+.diag-table tr.is-filtered { display: none; }
+/* The ladder's filter bar sits above the table it filters, so it reads as that table's control and
+   not as a second copy of the tab-level bar. Its note names what the filter removed, so it gets its
+   own line rather than competing with the checkbox for width. */
+#demandTableBar { margin-bottom: 8px; }
+#demandTableStatus { flex: 1 1 100%; margin: 0; }
+
+.modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 3000; align-items: center; justify-content: center; }
+.modal-overlay.show { display: flex; }
+.modal-content { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); width: 320px; display: flex; flex-direction: column; gap: 15px; }
+.modal-content h3 { margin: 0; font-size: 18px; }
+.modal-content select, .modal-content input { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #ced4da; box-sizing: border-box; }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
+.modal-actions button { width: auto; padding: 8px 16px; }
+.modal-actions .cancel-btn { background: #6c757d; }
+.modal-actions .confirm-btn { background: #198754; }
+/* 2.5.1 — scenario zero. A comparison table, not a report: the three rates stay side by side so
+   'does the conclusion survive the band' is answerable without scrolling or remembering numbers. */
+.scenario-zero-content { width: min(900px, 94vw); max-height: 90vh; overflow: hidden; box-sizing: border-box; }
+.scenario-zero-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.scenario-zero-sub { margin-top: 3px; font-size: 12px; color: #6c757d; }
+.scenario-zero-close { flex: 0 0 auto; border: 0; background: transparent; color: #6c757d; font-size: 24px; line-height: 1; padding: 0 2px; cursor: pointer; border-radius: 4px; }
+.scenario-zero-close:hover { color: #212529; background: #f1f3f5; }
+.scenario-zero-body { min-height: 80px; max-height: calc(90vh - 160px); overflow: auto; }
+.scenario-zero-loading { padding: 18px 4px; font-size: 13px; color: #495057; }
+.scenario-zero-warn { color: #b02a37; }
+.scenario-zero-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.scenario-zero-table th, .scenario-zero-table td { padding: 7px 8px; border-bottom: 1px solid #e9ecef; text-align: left; white-space: nowrap; }
+.scenario-zero-table thead th { position: sticky; top: 0; background: #f8f9fa; color: #495057; font-size: 10px; letter-spacing: 0.03em; text-transform: uppercase; z-index: 1; }
+.scenario-zero-table tbody th { font-weight: 700; color: #212529; }
+.scenario-zero-table .sz-num { text-align: right; font-variant-numeric: tabular-nums; }
+.scenario-zero-note { margin-top: 8px; font-size: 11px; line-height: 1.45; color: #6c757d; }
+@media (max-width: 620px) {
+  .scenario-zero-content { width: 96vw; }
+  .scenario-zero-table th, .scenario-zero-table td { padding: 6px 5px; }
+}
+
+/* Keep wide matrix-style modals inside the viewport so the close button never
+   falls below the fold; the table itself scrolls in both directions. */
+#matrixModal .modal-content,
+#coveragePotentialModal .modal-content { max-height: 92vh; overflow: hidden; box-sizing: border-box; }
+#matrixModal .matrix-container,
+#coveragePotentialModal .matrix-container { flex: 1 1 auto; min-height: 0; max-height: none; max-width: none; }
+
+#drawingWidget { display: none; position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); width: 320px; background: white; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); z-index: 4000; flex-direction: column; padding: 12px; gap: 8px; }
+.dw-list-item { padding: 4px 8px; background: #f8f9fa; border-radius: 4px; font-size: 12px; display: flex; align-items: center; cursor: grab; border: 1px solid #dee2e6; margin-bottom: 2px; }
+.dw-list-item:active { cursor: grabbing; }
+.dw-list-item.sortable-ghost { opacity: 0.4; background: #e7f1ff; }
+
+#userStatusBar { font-size: 12px; background: #e7f1ff; color: #0d6efd; padding: 8px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; font-weight: bold; flex-wrap: wrap; gap: 5px;}
+#logoutBtn, #sessionLoginBtn, #shareBtn, #globalLockBtn, #inviteBtn { color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 11px; width: auto; font-weight: bold;}
+#logoutBtn { background: #dc3545; } #logoutBtn:hover { background: #bd2130; }
+#sessionLoginBtn { background: #0d6efd; } #sessionLoginBtn:hover { background: #0b5ed7; }
+#shareBtn { background: #198754; } #shareBtn:hover { background: #157347; }
+#globalLockBtn { background: #6c757d; } #globalLockBtn.locked { background: #dc3545; }
+#inviteBtn { background: #fd7e14; } #inviteBtn:hover { background: #e36a0b; }
+
+.workspace-selector { display: flex; gap: 5px; align-items: center; margin-bottom: 10px; background: #e9ecef; padding: 8px; border-radius: 6px; font-size: 12px; flex-wrap: wrap; }
+.workspace-selector select { flex-grow: 1; padding: 6px; border-radius: 4px; border: 1px solid #ced4da; font-size: 12px; min-width: 100px; }
+.workspace-selector button { width: auto; padding: 6px 10px; font-size: 12px; }
+.advanced-toggle { font-size: 11px; color: #0d6efd; cursor: pointer; text-decoration: underline; width: 100%; text-align: right; margin-top: 2px;}
+.advanced-input { display: none; width: 100%; margin-top: 5px; }
+.advanced-input input { width: 100%; padding: 6px; border-radius: 4px; border: 1px solid #ced4da; font-size: 12px; }
+
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+th, td { padding: 10px 8px; text-align: left; border-bottom: 1px solid #dee2e6; }
+th { background: #f1f3f5; font-weight: 600; color: #495057; }
+.hint { font-size: 13px; color: #664d03; line-height: 1.4; background: #fff3cd; padding: 10px; border-radius: 6px; border-left: 4px solid #ffc107; }
+.balance-line { font-size: 11px; color: #6c757d; margin-top: 4px; line-height: 1.3; }
+.segments-leg-header { background: #f1f3f5; font-weight: 700; font-size: 11px; text-transform: uppercase; color: #495057; padding: 6px 8px; letter-spacing: 0.5px; text-align: left; }
+
+.leg-toggle { display: flex; gap: 4px; margin: 8px 0; flex-wrap: wrap; justify-content: center; }
+.leg-toggle button { background: #e9ecef; border: 1px solid #ced4da; color: #495057; padding: 5px 12px; font-size: 12px; font-weight: 600; border-radius: 4px; cursor: pointer; transition: all 0.15s; }
+.leg-toggle button:hover { background: #dee2e6; }
+.leg-toggle button.active { background: #0d6efd; border-color: #0d6efd; color: white; }
+
+.view-toggle { display: flex; gap: 4px; margin: 8px 0; justify-content: center; border-bottom: 1px solid #dee2e6; padding-bottom: 8px; }
+.view-toggle button { background: #f1f3f5; border: 1px solid #ced4da; color: #495057; padding: 6px 14px; font-size: 12px; font-weight: 600; border-radius: 4px; cursor: pointer; transition: all 0.15s; }
+.view-toggle button:hover { background: #dee2e6; }
+.view-toggle button.active { background: #0d6efd; border-color: #0d6efd; color: white; }
+
+.popup-btn { background: #0d6efd; color: white; border: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; margin-top: 6px; width: 100%; display: block; box-sizing: border-box; font-weight: bold;}
+.popup-btn:hover { background: #0b5ed7; }
+.popup-btn.success { background: #198754; }
+.popup-btn.danger { background: #dc3545; }
+.popup-btn.dark { background: #212529; }
+
+.busy-indicator { display: none; position: fixed; bottom: 20px; right: 20px; background: rgba(33, 37, 41, 0.9); color: white; padding: 8px 14px; border-radius: 20px; font-size: 12px; font-weight: bold; z-index: 1500; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,0.25); letter-spacing: 0.3px; }
+.busy-indicator.show { display: block; }
+.population-overlay { pointer-events: none; image-rendering: pixelated; opacity: 0.6; }
+
+.draggable-modal { position: absolute; margin: 0; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 350px; z-index: 2001; }
+.drag-handle { cursor: grab; user-select: none; margin-top: 0; }
+.drag-handle:active { cursor: grabbing; }
+
+.calib-row { padding: 6px 0; border-bottom: 1px solid #f1f3f5; font-size: 12px; }
+.calib-row-name { font-weight: bold; color: #212529; margin-bottom: 4px; }
+.calib-row-input { width: 100%; padding: 5px; font-size: 12px; box-sizing: border-box; }
+.calib-row-meta { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11px; }
+.calib-row-meta .derived { color: #6c757d; }
+.calib-row-meta .required { color: #fd7e14; font-weight: bold; }
+
+.weight-grid { display: grid; grid-template-columns: 1fr 60px; gap: 5px; align-items: center; font-size: 13px; }
+.weight-grid input { width: 100%; padding: 4px; }
+
+.custom-waypoint-icon { background-color: #ced4da; border: 2px solid #6c757d; border-radius: 50%; width: 12px; height: 12px; }
+.custom-stop-icon { background: transparent; border: none; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0px 2px 3px rgba(0,0,0,0.4)); }
+
+#sessionBar { display: none; align-items: center; justify-content: space-between; gap: 8px; background: #f1f3f5; color: #343a40; padding: 6px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; margin-bottom: 10px; }
+#sessionIdentity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#shareStatusBanner { display: none; background: #d1e7dd; color: #0f5132; padding: 10px; border-radius: 6px; font-size: 13px; font-weight: bold; margin-bottom: 10px; border: 1px solid #badbcc; }
+#shareStatusBanner.error { background: #f8d7da; color: #842029; border-color: #f5c2c7; }
+.error-banner { display: none; background: #f8d7da; color: #842029; padding: 10px; border-radius: 6px; font-size: 13px; font-weight: bold; margin-bottom: 10px; border: 1px solid #f5c2c7; }
+
+/* v2.3.4 Network Settings */
+.mirror-row { display: flex; align-items: center; gap: 6px; background: #f8f9fa; padding: 6px; border-radius: 4px; border: 1px solid #dee2e6; font-size: 12px; }
+.mirror-row input { flex-grow: 1; border: none; background: transparent; font-family: monospace; font-size: 11px; color: #495057; }
+.mirror-row input:focus { outline: none; }
+.mirror-row .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #ced4da; flex-shrink: 0; }
+.mirror-row .status-dot.testing { background: #ffc107; animation: pulse 1s infinite; }
+.mirror-row .status-dot.success { background: #198754; }
+.mirror-row .status-dot.error { background: #dc3545; }
+@keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+/* ── Workspace size meter (2.3.13) ───────────────────────────────
+   The stored payload against the 1 MiB Firestore document cap.
+   Colors are the same three states as describeStorageUsage(). */
+.storage-meter {
+    margin: 6px 0 2px;
+    padding: 6px 8px;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    background: #fff;
+    font-size: 11px;
+}
+.storage-meter .sm-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    color: #495057;
+    font-weight: bold;
+    margin-bottom: 5px;
+}
+.storage-meter .sm-track {
+    height: 5px;
+    border-radius: 3px;
+    background: #e9ecef;
+    overflow: hidden;
+}
+.storage-meter .sm-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 3px;
+    background: #198754;
+    transition: width 0.25s ease, background-color 0.25s ease;
+}
+.storage-meter .sm-fill[data-level="warn"] { background: #fd7e14; }
+.storage-meter .sm-fill[data-level="over"] { background: #dc3545; }
+.storage-meter[data-level="warn"] { border-color: #ffd8a8; }
+.storage-meter[data-level="over"] { border-color: #f1aeb5; background: #fff5f5; }
+
+/* ── 2.4 editors ────────────────────────────────────────────────
+   The pulse, day, vehicle and schedule editors all share one shell
+   (editorShell.js): modal, scrolling body, validation banner, Cancel/Save.
+   Styled once here so five editors cannot drift apart. */
+.editor-overlay { z-index: 4000; }
+.editor-content { display: flex; flex-direction: column; }
+.editor-body { flex: 1; overflow-y: auto; padding-right: 4px; }
+.editor-banner { display: none; margin-top: 8px; padding: 8px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1.5; }
+.editor-banner.bad { display: block; background: #f8d7da; color: #842029; border: 1px solid #f5c2c7; }
+.editor-cols { display: flex; gap: 14px; align-items: flex-start; }
+.editor-col-left { width: 210px; flex: 0 0 210px; }
+.editor-col-right { flex: 1; min-width: 0; }
+.editor-col-title { font-size: 12px; text-transform: uppercase; letter-spacing: .02em; color: #6c757d; font-weight: 700; margin-bottom: 5px; }
+.pattern-list { display: flex; flex-direction: column; gap: 4px; }
+.pattern-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 6px 8px;
+    border: 1px solid #ced4da; border-radius: 5px; background: #fff; cursor: pointer; font-size: 12px; color: #212529; }
+.pattern-row:hover { border-color: #86b7fe; background: #f4f8ff; }
+.pattern-row.active { border-color: #0d6efd; background: #e7f1ff; font-weight: 700; }
+.pattern-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pattern-badge { font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 1px 5px; border-radius: 9px; background: #0d6efd; color: #fff; }
+.pattern-badge.warn { background: #fd7e14; }
+.pattern-badge.dim { background: #e9ecef; color: #6c757d; }
+.editor-btn-row { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.mini-btn { padding: 5px 9px; font-size: 12px; border: 1px solid #ced4da; border-radius: 5px; background: #fff;
+    color: #212529; cursor: pointer; font-family: inherit; }
+.mini-btn:hover { border-color: #86b7fe; background: #f4f8ff; }
+.mini-btn.danger { color: #b02a37; border-color: #f1aeb5; }
+.mini-btn.danger:hover { background: #fff5f5; }
+.mini-btn.active { border-color: #0d6efd; background: #e7f1ff; font-weight: 700; }
+.mini-btn.wide { width: 100%; margin-top: 6px; }
+.mini-btn:disabled { opacity: .6; cursor: default; }
+.tab-strip { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.cat-tab, .dir-tab { padding: 5px 9px; font-size: 12px; border: 1px solid #ced4da; border-radius: 14px;
+    background: #fff; color: #212529; cursor: pointer; font-family: inherit; }
+.cat-tab.active, .dir-tab.active { border-color: #0d6efd; background: #0d6efd; color: #fff; }
+.cat-tab.described, .dir-tab.described { border-style: solid; }
+.cat-tab.described:not(.active), .dir-tab.described:not(.active) { border-color: #198754; background: #d1e7dd; }
+.day-strip-wrap { margin-top: 8px; padding: 6px 8px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
+.day-strip { display: flex; align-items: flex-end; gap: 1px; height: 54px; }
+.day-strip-cell { flex: 1; min-width: 2px; background: #0d6efd; border-radius: 1px 1px 0 0; }
+.day-strip-cell[style*="height:0%"] { background: #dee2e6; height: 1px !important; }
+.day-strip-scale { display: flex; justify-content: space-between; font-size: 10px; color: #adb5bd; margin-top: 2px; }
+.block-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+.block-table th { text-align: left; font-size: 11px; text-transform: uppercase; color: #6c757d; padding: 4px 6px; border-bottom: 1px solid #dee2e6; }
+.block-table td { padding: 4px 6px; border-bottom: 1px solid #f1f3f5; vertical-align: middle; }
+/* A sortable heading lives inside a block table (the runs list), so it needs the same reset the
+   answers tables got: a button that reads as the heading, with a caret and a focus ring. */
+.block-table .sort-btn { background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; text-align: left; }
+.block-table .sort-btn:hover { color: #0d6efd; text-decoration: underline; }
+.block-table .sort-btn.is-sorted { color: #0d6efd; font-weight: 700; }
+.block-table .sort-btn:focus-visible { outline: 2px solid #0d6efd; outline-offset: 2px; border-radius: 2px; }
+.block-table input[type="number"], .block-table input[type="time"], .block-table input[type="text"] { padding: 3px 4px; }
+.block-table tr.row-warn { background: #fff8e6; }
+.block-table tr.row-off { opacity: .55; }
+.total-line { margin-top: 8px; font-size: 12px; font-weight: 600; padding: 6px 9px; border-radius: 5px; }
+.total-line.ok { background: #d1e7dd; color: #0f5132; }
+.total-line.bad { background: #f8d7da; color: #842029; }
+.total-line.dim { background: #f1f3f5; color: #6c757d; font-weight: 400; }
+.day-check-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.day-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.stat-strip { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.stat { flex: 1; min-width: 110px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 6px 8px; }
+.stat span { display: block; font-size: 10px; text-transform: uppercase; color: #6c757d; letter-spacing: .02em; }
+.stat strong { font-size: 15px; color: #212529; }
+.field-label { font-size: 11px; text-transform: uppercase; color: #6c757d; font-weight: 700; }
+.hint.small { font-size: 11px; padding: 4px 0; }
+.hint .dim, .dim { color: #adb5bd; }
+.bp-stop { fill: #cfd8e3; stroke: #0f1116; stroke-width: 1; }
+.bp-bus { fill: #ffc107; stroke: #0f1116; stroke-width: 1.5; }
+.bp-clock { position: absolute; top: 8px; right: 10px; font: 700 15px/1 -apple-system, Segoe UI, sans-serif;
+    color: #e9ecef; background: rgba(15,17,22,.72); padding: 5px 9px; border-radius: 6px; letter-spacing: .04em; }
+.bp-empty { fill: #6c757d; font: 12px -apple-system, Segoe UI, sans-serif; }
+.block-table tr.row-manual { background: #eef7ff; }
+.place-bar { display: flex; gap: 6px; align-items: center; margin: 6px 0 2px; padding: 6px 8px;
+    background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
+.place-bar select { min-width: 0; }
+
+/* 2.4.3 — capacity, loads and unmet demand in the route-insights panel.
+   Head counts are the native unit; the level is the department's projection of them, so the
+   table shows both and never only the level. */
+.capacity-block { border: 1px solid #dee2e6; border-radius: 8px; padding: 8px 10px; background: #fff; }
+.capacity-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.capacity-title { font-size: 11px; text-transform: uppercase; color: #6c757d; font-weight: 700; letter-spacing: .02em; }
+.capacity-pick { display: flex; align-items: center; gap: 6px; margin: 6px 0 4px; }
+.capacity-pick select { flex: 1; min-width: 0; padding: 3px 5px; font-size: 12px; font-family: inherit; }
+.capacity-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.capacity-table th { text-align: left; font-size: 10px; text-transform: uppercase; color: #6c757d; padding: 3px 5px; border-bottom: 1px solid #dee2e6; }
+.capacity-table td { padding: 3px 5px; border-bottom: 1px solid #f1f3f5; }
+/* Every COUNT column is right-aligned, so adding one cannot leave the others ragged (In/Out were
+   added in 2.4.3's follow-up). Time is column 2 and stays left-aligned: it is a clock, not a count. */
+.capacity-table td:nth-child(n+3) { text-align: right; }
+.capacity-table th:nth-child(n+3) { text-align: right; }
+.capacity-table .cap-time { white-space: nowrap; font-variant-numeric: tabular-nums; color: #495057; }
+.capacity-leg { font-size: 11px; font-weight: 700; color: #495057; background: #f8f9fa; }
+.cap-level { font-weight: 700; }
+.cap-level-top { color: #dc3545; }
+
+/* ── 2.4.7 — Answers, Diagnostics page, Report ─────────────────────────────────
+   Views live in tabs now. Every number shown here is produced by the same function
+   the existing panels call; these rules are layout and provenance only. */
+.answers-page, .report-page { max-width: 1500px; margin: 0 auto; padding: 14px 18px 60px; display: flex; flex-direction: column; gap: 12px; }
+.report-page { max-width: 1100px; }
+.view-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.view-head h2 { margin: 0 0 3px; font-size: 17px; }
+.view-note { font-size: 12px; color: #6c757d; line-height: 1.45; max-width: 900px; }
+.answers-period { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 5px 8px; }
+.period-buttons { display: flex; gap: 4px; flex-wrap: wrap; }
+.subview-nav { display: flex; gap: 3px; border-bottom: 1px solid #dee2e6; }
+.subview-btn { padding: 7px 18px; font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; border: 1px solid #ced4da; border-bottom: none; border-radius: 6px 6px 0 0; background: #f8f9fa; color: #495057; cursor: pointer; }
+.subview-btn:hover { background: #e9ecef; }
+.subview-btn.is-active { background: #fff; color: #0d6efd; border-color: #0d6efd; }
+.subview-panel { display: none; flex-direction: column; gap: 10px; }
+.subview-panel.is-active { display: flex; }
+/* Stops · Schedules: one fold per stop, then ONE table inside. The hour is a rowspan column,
+   with Time and Route as its sub-columns; a time is a link into the Shifts panel. The fold
+   mirrors the runs list: a bold summary with the count, and a quiet table once opened. */
+.stop-schedule-list { display: flex; flex-direction: column; gap: 4px; }
+.stop-schedule { border: 1px solid #e9ecef; border-radius: 5px; background: #fff; }
+.stop-schedule[open] { border-color: #ced4da; }
+.stop-schedule-summary { display: flex; align-items: baseline; gap: 8px; padding: 6px 9px; cursor: pointer; list-style-position: inside; font-size: 12px; }
+.stop-schedule-summary:hover { background: #f8f9fa; }
+/* Editor folds: "Time per segment" and the shift rules open on demand, so the day's consequences
+   stay visible while the long rule/segment tables stay folded until they are needed. */
+.fold-block { margin: 10px 0; border: 1px solid #e9ecef; border-radius: 6px; background: #fff; }
+.fold-block > summary { padding: 8px 10px; cursor: pointer; font-weight: 600; font-size: 12px; list-style-position: inside; }
+.fold-block > summary:hover { background: #f8f9fa; }
+.fold-block > *:not(summary) { margin-left: 10px; margin-right: 10px; }
+.fold-block > *:last-child { margin-bottom: 10px; }
+.stop-schedule-name { font-weight: 700; }
+.stop-schedule-count { margin-left: auto; color: #6c757d; font-variant-numeric: tabular-nums; }
+.stop-schedule-body { padding: 0 10px 10px 22px; }
+.stop-schedule-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+.stop-schedule-table thead th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .02em; color: #6c757d; padding: 3px 6px; border-bottom: 1px solid #dee2e6; background: #f8f9fa; }
+.stop-schedule-table td { padding: 3px 6px; border-bottom: 1px solid #f1f3f5; vertical-align: top; }
+.stop-schedule-table .num { text-align: right; font-variant-numeric: tabular-nums; width: 64px; white-space: nowrap; }
+.stop-schedule-table .stop-hour { text-align: left; vertical-align: top; white-space: nowrap; font-size: 11px; font-weight: 600; color: #495057; padding: 4px 8px 4px 6px; border-right: 1px solid #f1f3f5; }
+.stop-call-time { background: none; border: 0; padding: 0; color: #0d6efd; font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.stop-call-time:hover, .stop-call-time:focus-visible { background: #e7f1ff; border-radius: 3px; outline: none; }
+.answers-host { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.answers-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 0; }
+.answers-table th { text-align: left; font-size: 10px; text-transform: uppercase; color: #6c757d; padding: 4px 6px; border-bottom: 1px solid #dee2e6; background: #f8f9fa; }
+.answers-table td { padding: 4px 6px; border-bottom: 1px solid #f1f3f5; vertical-align: middle; }
+.answers-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.answers-table tr.is-active-route td { background: #e7f1ff; }
+/* A sortable header is a button that looks like the header it replaced: same type, same colour,
+   cursor and a caret; the focus ring is the only thing added, because it has to be reachable by
+   keyboard like every other control. */
+.answers-table .sort-btn { background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; text-align: inherit; }
+.answers-table .sort-btn:hover { color: #0d6efd; text-decoration: underline; }
+.answers-table .sort-btn.is-sorted { color: #0d6efd; font-weight: 700; }
+.answers-table .sort-btn:focus-visible { outline: 2px solid #0d6efd; outline-offset: 2px; border-radius: 2px; }
+.answers-table .route-link { background: none; border: none; padding: 0; font: inherit; color: #0d6efd; font-weight: 600; cursor: pointer; text-align: left; }
+.answers-table .route-link:hover { text-decoration: underline; }
+.answers-scroll { max-height: 55vh; overflow: auto; border: 1px solid #e9ecef; border-radius: 6px; }
+.answers-scroll .answers-table th { position: sticky; top: 0; z-index: 2; }
+/* The Stops table is not a box inside the tab: the tab panel is its ONE scroll container, so this
+   header sticks to the panel and there is no nested 55vh area to fight over the wheel. The border
+   the .answers-scroll wrapper used to draw lives on the table, and the sticky header draws its own
+   bottom edge (a collapsed table border would scroll away with the cells behind it). */
+.answers-table.stops-table { border: 1px solid #e9ecef; }
+.answers-table.stops-table th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 #dee2e6; }
+/* Places — the same one-scroll-container rule as the Stops table: the tab panel is the only scroll
+   area, the header sticks to it, and the table draws its own border. The name column is the one
+   piece of text that wraps; every figure is right-aligned in the same tabular numerals. */
+.answers-table.places-table { border: 1px solid #e9ecef; }
+.answers-table.places-table th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 #dee2e6; }
+.answers-table.places-table td.place-name { font-weight: 600; }
+/* Calibration · Vehicles: engine ids stay on one line, and an em dash is a readable absence —
+   its title carries the reason — never a zero. */
+.answers-table td.vehicle-ids { white-space: nowrap; }
+.answers-table td.vehicle-missing { color: #6c757d; cursor: help; }
+
+.pivot-controls { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; padding: 8px 10px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
+.pivot-controls select { min-width: 130px; padding: 4px 6px; font-size: 12px; }
+.pivot-scroll { max-height: 60vh; overflow: auto; border: 1px solid #e9ecef; border-radius: 6px; }
+.pivot-table { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.pivot-table th, .pivot-table td { border: 1px solid #e9ecef; padding: 3px 7px; }
+.pivot-table th { background: #f8f9fa; position: sticky; top: 0; z-index: 2; font-size: 10px; text-transform: uppercase; color: #6c757d; }
+.pivot-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.pivot-table tfoot td { font-weight: 700; background: #f8f9fa; }
+/* The pivot's header is a button, like the answers tables': same type, same colour, and the caret
+   the button text already carries. The row filter is a threshold, so it is typed, not chosen. */
+.pivot-table .sort-btn { background: none; border: none; padding: 0; margin: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; text-align: inherit; }
+.pivot-table .sort-btn:hover { color: #0d6efd; text-decoration: underline; }
+.pivot-table .sort-btn.is-sorted { color: #0d6efd; font-weight: 700; }
+.pivot-table .sort-btn:focus-visible { outline: 2px solid #0d6efd; outline-offset: 2px; border-radius: 2px; }
+.pivot-filters { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 6px; }
+.pivot-filters input[type="number"] { width: 92px; padding: 3px 5px; font-size: 12px; }
+.tab-view { width: auto; max-width: 1200px; max-height: none; overflow: visible; margin: 16px auto; box-shadow: none; border: 1px solid #dee2e6; }
+.report-section { margin-top: 6px; border-top: 1px solid #e9ecef; padding-top: 10px; }
+.report-section h3 { margin: 0 0 6px; font-size: 14px; color: #212529; }
+.report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.report-figure { border: 1px solid #e9ecef; border-radius: 8px; padding: 8px 10px; background: #fff; }
+.report-figure-value { font-size: 19px; font-weight: 700; color: #0d6efd; line-height: 1.25; }
+.delta-badge { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 9px; font-size: 9.5px; font-weight: 700; vertical-align: middle; white-space: nowrap; letter-spacing: 0; }
+.delta-badge.is-up { color: #146c43; background: #d1e7dd; }
+.delta-badge.is-down { color: #842029; background: #f8d7da; }
+.report-figure-label { font-size: 10px; text-transform: uppercase; letter-spacing: .02em; color: #6c757d; font-weight: 700; }
+.report-figure-note { font-size: 11px; color: #6c757d; margin-top: 2px; }
+/* The report's own row filters, one per printed table: they hide rows inside a section, so they are
+   drawn as a small bar under the heading rather than as another tab-level filter. */
+.report-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 6px; }
+.report-controls select { padding: 3px 5px; font-size: 12px; }
+.report-controls .view-note { margin: 0; }
+.prov-badge { display: inline-block; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; padding: 1px 5px; border-radius: 9px; margin-left: 4px; vertical-align: middle; white-space: nowrap; }
+.prov-badge.prov-measured { background: #d1e7dd; color: #0f5132; }
+.prov-badge.prov-assumed { background: #fff3cd; color: #664d03; }
+.prov-badge.prov-uncalibrated { background: #f8d7da; color: #842029; }
+.prov-badge.prov-unpriced { background: #e9ecef; color: #495057; }
+.prov-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: #495057; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 6px 9px; }
+.prov-legend .prov-badge { margin-left: 0; margin-right: 3px; }
+.report-table td .prov-badge { margin-left: 3px; }
+.report-foot { font-size: 11px; color: #6c757d; line-height: 1.5; margin-top: 8px; }
+
+/* 2.4.4 — the two figures only the department can supply, and the read-out that refuses to
+   declare the gate passed. */
+.cost-assumptions { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; padding: 8px 10px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
+/* v19: the per-sub-view route selector. One strip above the four Routes panels, so the same control
+   serves Capacity, Segment, Service and Shifts while each remembers its own choice. */
+.subview-route-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; margin-top: 8px; }
+.subview-route-bar select { min-width: 240px; padding: 4px 6px; font-size: 12px; }
+.subview-route-bar .hint { margin: 0; }
+.cost-assumptions .field-label { align-self: center; }
+.cost-field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #495057; }
+.cost-field input { width: 120px; padding: 4px 6px; font-size: 12px; border: 1px solid #ced4da; border-radius: 4px; background: #fff; }
+.cost-note { align-self: center; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: #842029; background: #f8d7da; border-radius: 9px; padding: 2px 7px; }
+.cost-status { align-self: center; font-size: 11px; color: #495057; }
+.gate-badge { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 9px; white-space: nowrap; }
+.gate-badge.gate-not-passed { background: #842029; color: #fff; }
+.gate-badge.gate-passed { background: #0f5132; color: #fff; }
+.obs-validation { display: flex; flex-direction: column; gap: 8px; border: 1px solid #e9ecef; border-radius: 8px; padding: 10px 12px; background: #fff; }
+.obs-validation-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.obs-validation-head h3 { margin: 0; font-size: 14px; color: #212529; }
+.gate-criteria { margin: 0; padding-left: 18px; font-size: 11px; line-height: 1.5; color: #495057; }
+.gate-criterion.is-met { color: #0f5132; }
+.gate-criterion.is-not-met { color: #842029; }
+.confusion-table { border-collapse: collapse; font-size: 12px; }
+.confusion-table th, .confusion-table td { border: 1px solid #e9ecef; padding: 3px 7px; }
+.confusion-table th { background: #f8f9fa; font-size: 10px; text-transform: uppercase; color: #6c757d; }
+.confusion-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.confusion-table td.confused { background: #fff3cd; font-weight: 700; }
+.confusion-table tfoot td { background: #f8f9fa; font-weight: 700; }
+.obs-rates { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: #495057; }
+.obs-rates b { color: #212529; }
+.obs-row-list { margin: 0; padding-left: 18px; font-size: 11px; color: #495057; }
+
+/* ── 2.4.7 (Wave 4): tab views, inline editors, per-route prices ───────────────────────
+   The six tab panels reuse the answers-page layout the pivots and report already used.
+   What is new here is only what the reshape introduced: an editor that lives INSIDE a view
+   instead of in an overlay, a price cell that shows "not priced" as a state, and the
+   filter bar whose checkbox says what it removes. */
+
+/* A calibration / diagnostics surface that is a TAB now. It keeps its old id (the code that
+   fills it by id is unchanged) but it is no longer a white 320px box floating over a scrim:
+   it is a normal block inside the panel, so it takes the panel width and scrolls with it. */
+.tab-view { background: #fff; padding: 0; border-radius: 0; box-shadow: none; width: auto;
+    max-width: 1100px; display: flex; flex-direction: column; gap: 12px; }
+.calibration-view { max-width: 780px; }
+.calibration-view .control-group { display: flex; flex-direction: column; gap: 4px; }
+.calibration-view .control-group label { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+.calibration-view .control-group input[type="range"] { width: 100%; }
+.calibration-view select, .calibration-view input[type="number"] { width: auto; min-width: 90px; padding: 5px 7px; font-size: 13px; }
+.diagnostics-view { max-width: 1100px; gap: 10px; }
+
+/* The inline editor (editorShell.js). It is rendered where the planner is looking, which is the
+   whole point of the reshape: opening Route service no longer hides the map behind a dialog.
+   It keeps the modal editor body styling, so the same markup reads the same in both homes. */
+.editor-host { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.inline-editor { display: flex; flex-direction: column; gap: 12px; background: #fff;
+    border: 1px solid #dee2e6; border-radius: 8px; padding: 14px 16px; }
+.inline-editor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding-bottom: 8px; border-bottom: 1px solid #f1f3f5; }
+.inline-editor-head h3 { margin: 0; font-size: 15px; }
+.inline-editor-head .inline-editor-note { font-size: 11px; color: #6c757d; }
+.inline-editor .editor-body { display: flex; flex-direction: column; gap: 10px; }
+.inline-editor .editor-body select, .inline-editor .editor-body input { padding: 6px 8px; font-size: 13px;
+    border: 1px solid #ced4da; border-radius: 6px; box-sizing: border-box; }
+.inline-editor .editor-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.inline-editor .editor-actions button { width: auto; padding: 7px 14px; }
+.editor-banner { font-size: 11px; color: #664d03; background: #fff3cd; border-left: 3px solid #ffc107;
+    padding: 6px 8px; border-radius: 4px; }
+
+/* Per-route price cells (schema 18). The value is saved per route, so the cell says so; an empty
+   route reads "not priced" in words rather than 0, because 0 is a decision and absent is not. */
+.price-input { width: 74px; padding: 3px 5px; font-size: 12px; text-align: right;
+    border: 1px solid #ced4da; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.price-input:focus { outline: 2px solid #86b7fe; outline-offset: -1px; }
+.price-cell { white-space: nowrap; }
+.price-cell .saved-mark { color: #198754; font-size: 10px; margin-left: 2px; }
+.price-cell .price-unset { color: #adb5bd; font-size: 11px; font-style: italic; }
+.unpriced { color: #adb5bd; font-style: italic; }
+
+/* Stats filters. Hidden PROPOSED routes are a correction to a total, not a preference, so the
+   control sits with the status line that counts what it removed. */
+.stats-filters { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 7px 10px;
+    background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; }
+.stats-filters .diag-field { flex-direction: row; align-items: center; gap: 6px; }
+.stats-filters select { padding: 4px 6px; font-size: 12px; min-width: 150px; }
+.stats-filter-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #495057; cursor: pointer; }
+.stats-filter-check input { width: auto; margin: 0; }
+.stats-filter-note { font-size: 11px; color: #6c757d; }
+
+/* The sidebar editing block. The segment table here is the EDITING list: same rows as Routes ›
+   Segment load, no riders column, compact because it sits beside the map. */
+.sidebar-edit-block { display: flex; flex-direction: column; }
+#segmentsEditTable { font-size: 11px; margin-top: 4px; }
+#segmentsEditTable th { padding: 3px 5px; font-size: 9px; }
+#segmentsEditTable td { padding: 3px 5px; }
+#segmentsEditTable td:last-child, #segmentsEditTable th:last-child { text-align: right; }
+#segmentsEditTable .sub-seg-row td { padding: 3px 5px; }
+
+/* Routes › Segment load keeps the wide table from the modal it replaced. */
+#segmentsTable { font-size: 12px; }
+#segmentsTable th, #segmentsTable td { padding: 4px 6px; }
+#segmentsTable td:nth-child(3), #segmentsTable th:nth-child(3) { text-align: right; }
+#segmentsTable th:nth-child(4) { text-align: right; }
+#segmentsTable td:nth-child(4) { text-align: right; font-variant-numeric: tabular-nums; }
+.segments-leg-header { background: #e9ecef; font-size: 10px; text-transform: uppercase; color: #495057; font-weight: 700; }
+
+/* Printing the Report must not print the shell: the sidebar, the tab bar and any open
+   modal are chrome. Only the active tab panel reaches paper (Report is the intended one). */
+@media print {
+    #sidebar, #tabBar, #devModeBanner, #busyIndicator, #drawingWidget, .modal-overlay { display: none !important; }
+    body { display: block; height: auto; background: #fff; }
+    #stage { display: block; }
+    #tabPanels { position: static; }
+    .tab-panel { position: static; inset: auto; visibility: visible; pointer-events: auto; overflow: visible; }
+    .tab-panel:not(.is-active) { display: none !important; }
+    .report-page { max-width: none; padding: 0; }
+    .report-section { break-inside: avoid; }
+    .obs-validation { break-inside: avoid; }
+    .prov-badge { border: 1px solid #adb5bd; }
+}
+
+/* Charts view: controls above a single output host. */
+.charts-controls { display: flex; gap: 10px; margin: 8px 0; flex-wrap: wrap; align-items: flex-end; }
+.charts-controls label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; font-weight: 700; color: #495057; text-transform: uppercase; }
+.charts-controls select, .charts-controls input { min-width: 170px; padding: 4px 6px; font-size: 13px; }
+.charts-controls .chart-stop-field input { min-width: 280px; }
+.chart-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chart-output-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.chart-output-head #chartsStatus { flex: 1; }
+.chart-output-head #chartPrintBtn { white-space: nowrap; }
+.obs-entry { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0; }
+.obs-entry label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; font-weight: 700; color: #495057; text-transform: uppercase; }
+.obs-entry select { min-width: 220px; padding: 4px 6px; font-size: 13px; }
+
+/* Wave 14 · ECharts chart panels in the Stats tab */
+.charts-panel { margin-top: 12px; }
+.charts-panel > details > summary.charts-summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.charts-controls { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.chart-block { margin: 12px 0; }
+.chart-title { padding: 4px 0 6px; font-weight: 600; font-size: 13px; color: #343a40; display: flex; align-items: center; gap: 8px; }
+.chart-host { width: 100%; min-height: 320px; border: 1px solid #dee2e6; border-radius: 6px; background: #fff; }
+
+/* ── Metro view (octilinear schematic) ─────────────────────────────────────
+   The Geographic map stays mounted underneath. The Metro view is an overlay
+   inside the Map tab, so the existing Leaflet instance never changes size or
+   is rebuilt. Visual tokens match the rest of the app. */
+#mapViewToolbar { position: absolute; top: 10px; left: 10px; z-index: 620; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; max-width: calc(100% - 20px); }
+.map-view-btn { flex: 0 0 auto; padding: 6px 11px; border: 1px solid #ced4da; border-radius: 6px; background: rgba(255,255,255,0.95); color: #495057; font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+.map-view-btn:hover { background: #e9ecef; color: #212529; }
+.map-view-btn.is-active { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+.metro-status { display: inline-block; padding: 5px 8px; border-radius: 6px; background: rgba(255,255,255,0.92); border: 1px solid #dee2e6; font: 600 11px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #495057; box-shadow: 0 1px 4px rgba(0,0,0,0.08); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#metroView { display: none; position: absolute; inset: 0; z-index: 500; background: #f8f9fa; }
+#tabPanel-map.metro-active #metroView { display: flex; flex-direction: column; }
+#tabPanel-map.metro-active #map { visibility: hidden; pointer-events: none; }
+#metroCanvas { flex: 1 1 auto; min-height: 0; width: 100%; overflow: hidden; }
+.metro-svg-wrap { position: relative; width: 100%; height: 100%; }
+.metro-svg { width: 100%; height: 100%; display: block; background: #f8f9fa; }
+.metro-edge { cursor: pointer; }
+.metro-edge:hover { stroke-opacity: 1; }
+.metro-stop { cursor: pointer; }
+.metro-stop:hover { stroke-width: 3.2; }
+.metro-label { font: 600 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #212529; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; user-select: none; }
+.metro-tooltip { position: absolute; z-index: 5; pointer-events: none; background: #fff; border: 1px solid #dee2e6; border-radius: 7px; box-shadow: 0 2px 10px rgba(0,0,0,0.18); padding: 7px 9px; font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #343a40; max-width: 260px; }
+.metro-tip-title { font-weight: 700; color: #212529; display: flex; align-items: center; gap: 5px; margin-bottom: 2px; }
+.metro-tip-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; flex: 0 0 auto; }
+.metro-tip-line { color: #495057; font-size: 11.5px; }
+.metro-empty { display: flex; align-items: center; justify-content: center; height: 100%; padding: 24px; text-align: center; color: #6c757d; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }

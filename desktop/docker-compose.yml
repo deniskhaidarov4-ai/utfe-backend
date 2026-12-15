@@ -1,0 +1,69 @@
+# Desktop placement for the Metro layout backend.
+# Run the same file on local-a and local-b with a different .env (see README.md).
+#
+# Caddy uses host networking so it can reach 127.0.0.1:7860 (local backend) and
+# the other desktop's tailnet IP:7860 without MagicDNS inside Docker.
+# Tailscale Funnel on the host forwards public HTTPS (port 8443) to Caddy:8443.
+
+name: utfe-metro
+
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: ../Dockerfile
+    image: ghcr.io/deniskhaidarov4-ai/utfe-backend:latest
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      NODE_TIER: local-pc
+      MAX_CONCURRENCY: "2"
+      PORT: "7860"
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      LOOM_BIN_DIR: /opt/loom/bin
+    ports:
+      - "127.0.0.1:7860:7860"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7860/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    # Keep memory bounded on desktops as well.
+    mem_limit: 4g
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      OTHER_DESKTOP_IP: ${OTHER_DESKTOP_IP}
+      CADDY_LISTEN_PORT: "8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8443/healthz"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  watchtower:
+    image: containrrr/watchtower:1.7.1
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "300"
+      WATCHTOWER_INCLUDE_RESTARTING: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: backend caddy
+
+volumes:
+  caddy_data:
+  caddy_config:

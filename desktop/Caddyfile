@@ -1,0 +1,41 @@
+{
+	# Funnel terminates public HTTPS and forwards to this listener.
+	# Tailscale Funnel only exposes ports 443, 8443 and 10000 on the host.
+	admin off
+	auto_https off
+}
+
+:{$CADDY_LISTEN_PORT:8443} {
+	encode zstd gzip
+
+	handle /healthz {
+		header Content-Type text/plain
+		respond "ok" 200
+	}
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:7860 {$OTHER_DESKTOP_IP}:7860 {
+			lb_policy first
+			lb_try_duration 2s
+			health_uri /
+			health_interval 5s
+			health_timeout 3s
+			fail_duration 15s
+			max_fails 3
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	handle / {
+		reverse_proxy 127.0.0.1:7860 {$OTHER_DESKTOP_IP}:7860 {
+			lb_policy first
+			lb_try_duration 2s
+			health_uri /
+			health_interval 5s
+			health_timeout 3s
+			fail_duration 15s
+			max_fails 3
+			header_up X-Forwarded-Proto https
+		}
+	}
+}

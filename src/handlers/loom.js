@@ -1,0 +1,299 @@
+'use strict';
+
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { tierConfig } = require('../tiers');
+
+const ALLOWED_BASE_GRAPHS = new Set(['octilinear', 'ortholinear', 'orthoradial']);
+
+function loomError(code, message, extra = {}) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = extra.status || (code === 'TIMEOUT' ? 504 : 503);
+  err.retryable = extra.retryable !== false;
+  Object.assign(err, extra);
+  return err;
+}
+
+class LoomHandler {
+  constructor({ binDir = process.env.LOOM_BIN_DIR || '/opt/loom/bin', enabled = true } = {}) {
+    this.name = 'loom';
+    this.binDir = binDir;
+    this.enabled = enabled;
+    this.binaries = {
+      topo: path.join(binDir, 'topo'),
+      loom: path.join(binDir, 'loom'),
+      octi: path.join(binDir, 'octi'),
+    };
+  }
+
+  available() {
+    if (!this.enabled) return false;
+    return Object.values(this.binaries).every((p) => fs.existsSync(p));
+  }
+
+  info() {
+    return { name: this.name, available: this.available(), binDir: this.binDir };
+  }
+
+  validate(geojson, tier) {
+    if (!geojson || typeof geojson !== 'object' || geojson.type !== 'FeatureCollection' || !Array.isArray(geojson.features)) {
+      const err = loomError('BAD_REQUEST', 'geojson must be a GeoJSON FeatureCollection', { status: 400, retryable: false });
+      throw err;
+    }
+    const cfg = tierConfig(tier);
+    let nodes = 0;
+    let segments = 0;
+    const nodeIds = new Set();
+    for (const f of geojson.features) {
+      if (!f || !f.geometry) continue;
+      if (f.geometry.type === 'Point') {
+        nodes += 1;
+        const id = f.properties && (f.properties.id || f.properties.station_id);
+        if (id) nodeIds.add(String(id));
+      } else if (f.geometry.type === 'LineString') {
+        segments += 1;
+      }
+    }
+    if (nodes === 0) {
+      throw loomError('BAD_REQUEST', 'GeoJSON has no Point features', { status: 400, retryable: false });
+    }
+    if (nodes > cfg.maxNodes || segments > cfg.maxSegments) {
+      throw loomError('NETWORK_TOO_LARGE', `Network has ${nodes} nodes and ${segments} segments; this tier allows ${cfg.maxNodes}/${cfg.maxSegments}`, { status: 413 });
+    }
+    return { nodes, segments, nodeIds };
+  }
+
+  prepareInput(geojson) {
+    // LOOM needs stable station_id on points and from/to + lines on edges.
+    // The frontend adapter already sets these; direct API callers may not.
+    const features = geojson.features.map((f) => {
+      if (!f || !f.geometry) return f;
+      if (f.geometry.type === 'Point') {
+        const p = { ...(f.properties || {}) };
+        const id = String(p.id || p.station_id || '');
+        if (!id) throw loomError('BAD_REQUEST', 'Every Point needs properties.id or station_id', { status: 400, retryable: false });
+        p.id = id;
+        p.station_id = String(p.station_id || id);
+        if (p.station_label === undefined || p.station_label === null) p.station_label = '';
+        return { ...f, properties: p };
+      }
+      if (f.geometry.type === 'LineString') {
+        const p = { ...(f.properties || {}) };
+        if (!p.from || !p.to) {
+          throw loomError('BAD_REQUEST', 'Every LineString needs properties.from and properties.to', { status: 400, retryable: false });
+        }
+        if (!Array.isArray(p.lines) || p.lines.length === 0) {
+          p.lines = [{ id: 'default', label: '', color: '0d6efd' }];
+        }
+        p.lines = p.lines.map((l, i) => ({
+          id: String(l.id ?? `line-${i}`),
+          label: String(l.label ?? l.id ?? ''),
+          color: String(l.color ?? '0d6efd').replace(/^#/, ''),
+        }));
+        const coords = (f.geometry.coordinates || []).map((c) => [Number(c[0]), Number(c[1])]);
+        return { ...f, geometry: { ...f.geometry, coordinates: coords }, properties: p };
+      }
+      return f;
+    });
+    return { ...geojson, type: 'FeatureCollection', features };
+  }
+
+  octiArgs(tier, options = {}) {
+    const cfg = tierConfig(tier);
+    const args = [...cfg.octiArgs];
+    if (options && typeof options.gridSize === 'string' && /^(\d+(\.\d+)?%?)$/.test(options.gridSize.trim())) {
+      args.push('-g', options.gridSize.trim());
+    }
+    if (options && typeof options.baseGraph === 'string' && ALLOWED_BASE_GRAPHS.has(options.baseGraph)) {
+      args.push('-b', options.baseGraph);
+    }
+    if (options && Number.isFinite(Number(options.maxGridDist)) && Number(options.maxGridDist) >= 1 && Number(options.maxGridDist) <= 10) {
+      args.push('--max-grid-dist', String(Math.floor(Number(options.maxGridDist))));
+    }
+    return args;
+  }
+
+  async run(geojson, ctx) {
+    if (!this.available()) {
+      throw loomError('LOOM_UNAVAILABLE', 'LOOM binaries are not installed on this node');
+    }
+    const tier = ctx.tier;
+    this.validate(geojson, tier);
+    const input = this.prepareInput(geojson);
+    const inputBuf = Buffer.from(JSON.stringify(input));
+    const cfg = tierConfig(tier);
+    const options = input.properties && input.properties.options ? input.properties.options : {};
+    const stages = [
+      { name: 'topo', args: [] },
+      { name: 'loom', args: ['-m', 'comb-no-ilp', '--ilp-solver', 'glpk'] },
+      { name: 'octi', args: this.octiArgs(tier, options || {}) },
+    ];
+
+    const start = Date.now();
+    let data = inputBuf;
+    for (const stage of stages) {
+      const remaining = Math.max(1000, cfg.timeoutMs - (Date.now() - start));
+      if (ctx.signal && ctx.signal.aborted) throw loomError('TIMEOUT', 'Layout job aborted');
+      data = await this.runStage(stage.name, stage.args, data, remaining, ctx);
+    }
+
+    let output;
+    try {
+      output = JSON.parse(data.toString('utf8'));
+    } catch (e) {
+      throw loomError('LOOM_BAD_OUTPUT', 'LOOM did not return valid JSON');
+    }
+    if (!output || output.type !== 'FeatureCollection' || !Array.isArray(output.features)) {
+      throw loomError('LOOM_BAD_OUTPUT', 'LOOM output is not a GeoJSON FeatureCollection');
+    }
+    return this.reattach(input, output, tier);
+  }
+
+  runStage(stage, args, inputBuf, timeoutMs, ctx) {
+    return new Promise((resolve, reject) => {
+      const bin = this.binaries[stage];
+      let child;
+      try {
+        child = spawn(bin, args, {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: {
+            PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+            HOME: os.tmpdir(),
+            LC_ALL: 'C',
+            ...(process.env.LD_LIBRARY_PATH ? { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH } : {}),
+          },
+          cwd: os.tmpdir(),
+        });
+      } catch (e) {
+        reject(loomError('LOOM_SPAWN_FAILED', `Cannot start LOOM stage ${stage}: ${e.message}`));
+        return;
+      }
+      if (ctx.setChild) ctx.setChild(child);
+
+      let stdout = [];
+      let stderr = '';
+      let settled = false;
+      let killedForTimeout = false;
+
+      const finish = (err, result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (ctx.signal) ctx.signal.removeEventListener('abort', onAbort);
+        if (err) reject(err);
+        else resolve(result);
+      };
+      const onAbort = () => {
+        try { child.kill('SIGKILL'); } catch (_) {}
+        finish(loomError('TIMEOUT', `LOOM stage ${stage} aborted`, { status: 504 }));
+      };
+      if (ctx.signal) {
+        if (ctx.signal.aborted) { onAbort(); return; }
+        ctx.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      const timer = setTimeout(() => {
+        killedForTimeout = true;
+        try { child.kill('SIGKILL'); } catch (_) {}
+        finish(loomError('TIMEOUT', `LOOM stage ${stage} timed out`));
+      }, timeoutMs);
+
+      child.stdout.on('data', (chunk) => stdout.push(chunk));
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString('utf8');
+        if (stderr.length > 8192) stderr = stderr.slice(-8192);
+      });
+      child.on('error', (e) => {
+        finish(loomError('LOOM_SPAWN_FAILED', `LOOM stage ${stage} failed to start: ${e.message}`));
+      });
+      child.on('close', (code, signal) => {
+        if (killedForTimeout) return;
+        if (code === 0 && !signal) {
+          finish(null, Buffer.concat(stdout));
+        } else {
+          const tail = stderr.trim().split('\n').slice(-6).join('\n');
+          finish(loomError('LOOM_STAGE_FAILED', `LOOM stage ${stage} exited with ${signal || code}: ${tail}`, {
+            stage,
+            exitCode: code,
+            signal: signal || null,
+            stderr: stderr.slice(-2048),
+          }));
+        }
+      });
+
+      // EPIPE is normal when the child exits early; the close handler reports it.
+      child.stdin.on('error', (e) => {
+        if (e && e.code === 'EPIPE') return;
+      });
+      try {
+        child.stdin.end(inputBuf);
+      } catch (e) {
+        if (!e || e.code !== 'EPIPE') {
+          try { child.kill('SIGKILL'); } catch (_) {}
+          finish(loomError('LOOM_IO_FAILED', `Cannot write to LOOM stage ${stage}: ${e.message}`));
+        }
+      }
+    });
+  }
+
+  reattach(input, output) {
+    const metaById = new Map();
+    for (const f of input.features) {
+      if (f && f.geometry && f.geometry.type === 'Point') {
+        const p = f.properties || {};
+        const key = String(p.station_id || p.id || '');
+        if (key) metaById.set(key, p);
+      }
+    }
+    // Map LOOM's unstable internal pointer ids to canonical station ids.
+    const pointerToCanonical = new Map();
+    const features = [];
+    for (const f of output.features) {
+      if (!f || !f.geometry) continue;
+      if (f.geometry.type === 'Point') {
+        const p = f.properties || {};
+        const canonical = String(p.station_id || '');
+        if (p.id !== undefined) pointerToCanonical.set(String(p.id), canonical);
+        const original = metaById.get(canonical) || {};
+        const merged = {
+          ...original,
+          ...p,
+          // Application identity and labels come from the canonical input.
+          id: canonical || String(original.id || p.id || ''),
+          station_id: canonical || String(original.station_id || original.id || ''),
+          station_label: original.station_label !== undefined ? original.station_label : (p.station_label || ''),
+          restored: true,
+        };
+        // Keep custom metadata that survived, restore anything LOOM dropped.
+        for (const k of Object.keys(p)) {
+          if (!(k in original)) merged[k] = p[k];
+        }
+        features.push({ ...f, properties: merged });
+      } else if (f.geometry.type === 'LineString') {
+        const p = f.properties || {};
+        features.push({
+          ...f,
+          properties: {
+            ...p,
+            from: pointerToCanonical.get(String(p.from)) || p.from,
+            to: pointerToCanonical.get(String(p.to)) || p.to,
+            lines: Array.isArray(p.lines) ? p.lines : [],
+          },
+        });
+      } else {
+        features.push(f);
+      }
+    }
+    const outProps = {
+      ...(input.properties || {}),
+      ...(output.properties || {}),
+      engine: 'loom',
+      stage: ['topo', 'loom', 'octi'],
+    };
+    return { type: 'FeatureCollection', properties: outProps, features };
+  }
+}
+
+module.exports = { LoomHandler };

@@ -59,7 +59,7 @@ export function renderMetro(container, geojson, options = {}) {
 
   const width = Math.max(320, container.clientWidth || options.width || 960);
   const height = Math.max(240, container.clientHeight || options.height || 640);
-  const padding = 56;
+  const padding = 80;
 
   let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
   const extend = (lon, lat) => {

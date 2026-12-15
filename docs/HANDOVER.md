@@ -182,9 +182,15 @@ match on both sides.
 
 The runtime image installs `coinor-libcbc3` because the Docker build links
 `loom` against the COIN-OR libraries that the builder stage installs.
-`scripts/verify-live.mjs` checks CORS for the dev origin; on the dev backend
-use `BACKEND_URL=https://utfe-backend-dev.onrender.com` (the prod origin check
-is a WARN there, as expected).
+`scripts/verify-live.mjs` picks the expected CORS origin from the
+`BACKEND_URL` hostname (a `dev` label means dev; `TARGET_ENV` overrides it).
+The prod backend must allow the prod origin and block the dev origin; the dev
+backend must allow the dev origin and block the prod origin. Both runs exit 0:
+
+```bash
+node scripts/verify-live.mjs
+BACKEND_URL=https://utfe-backend-dev.onrender.com node scripts/verify-live.mjs
+```
 
 ## Manual steps for you
 

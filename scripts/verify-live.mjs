@@ -1,9 +1,16 @@
 #!/usr/bin/env node
-// Live verification against a deployed backend (default: Render).
+// Live verification against a deployed backend (default: prod Render).
 // Usage:
 //   node scripts/verify-live.mjs
-//   BACKEND_URL=https://... DEV_ORIGIN=https://... node scripts/verify-live.mjs
+//   BACKEND_URL=https://utfe-backend-dev.onrender.com node scripts/verify-live.mjs
+//   TARGET_ENV=dev BACKEND_URL=http://127.0.0.1:7870 node scripts/verify-live.mjs
 // No secrets are needed. Render free cold start can take ~50 s, so timeouts are long.
+//
+// Origin checks match the target backend:
+//   prod backend: prod Space origin allowed, dev Space origin blocked
+//   dev backend:  dev Space origin allowed, prod Space origin blocked
+// The target env is guessed from the BACKEND_URL hostname: a "dev" label,
+// such as utfe-backend-dev.onrender.com, means dev. TARGET_ENV overrides it.
 
 import { workspaceToLoomGeoJSON } from '../frontend/metroAdapter.js';
 
@@ -11,6 +18,18 @@ const BASE = (process.env.BACKEND_URL || 'https://utfe-backend.onrender.com').re
 const DEV_ORIGIN = process.env.DEV_ORIGIN || 'https://dhyder-ufa-transit-flow-estimation-dev.static.hf.space';
 const PROD_ORIGIN = process.env.PROD_ORIGIN || 'https://dhyder-ufa-transit-flow-estimation.static.hf.space';
 const TIMEOUT_MS = Number(process.env.VERIFY_TIMEOUT_MS || 90000);
+
+function detectTargetEnv(baseUrl) {
+  const override = (process.env.TARGET_ENV || '').trim().toLowerCase();
+  if (override === 'dev' || override === 'prod') return override;
+  let host = '';
+  try { host = new URL(baseUrl).hostname; } catch (_) {}
+  return /(^|[.-])dev([.-]|$)/.test(host) ? 'dev' : 'prod';
+}
+
+const TARGET_ENV = detectTargetEnv(BASE);
+const ALLOWED_ORIGIN = TARGET_ENV === 'dev' ? DEV_ORIGIN : PROD_ORIGIN;
+const BLOCKED_ORIGIN = TARGET_ENV === 'dev' ? PROD_ORIGIN : DEV_ORIGIN;
 
 function sampleWorkspace() {
   const mk = (name, lat, lon) => ({ name, lat, lon, isWaypoint: false, stopType: 'bus' });
@@ -54,6 +73,7 @@ async function main() {
     console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
     if (!ok) failures += 1;
   };
+  console.log(`Target: ${BASE} (env=${TARGET_ENV}, allowed origin=${ALLOWED_ORIGIN}, blocked origin=${BLOCKED_ORIGIN})`);
 
   // 1. GET / advertises node tier. Retry once on cold start timeout.
   let health = null;
@@ -71,7 +91,7 @@ async function main() {
     check('GET / returns ok + tier', health.status === 200 && health.data && health.data.status === 'ok' && typeof health.data.tier === 'string', `tier=${health.data && health.data.tier}, ${health.elapsedMs} ms`);
   }
 
-  // 2. Adapter -> canonical GeoJSON -> POST with local-pc from the dev origin.
+  // 2. Adapter -> canonical GeoJSON -> POST with local-pc from the allowed origin.
   const ws = sampleWorkspace();
   const geojson = workspaceToLoomGeoJSON(ws);
   const pts = geojson.features.filter((f) => f.geometry.type === 'Point');
@@ -84,7 +104,7 @@ async function main() {
   try {
     const { res, elapsedMs } = await timedFetch(`${BASE}/api/octilinearize`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: DEV_ORIGIN },
+      headers: { 'Content-Type': 'application/json', Origin: ALLOWED_ORIGIN },
       body: JSON.stringify({ geojson, tier: 'local-pc' }),
     });
     const acao = res.headers.get('access-control-allow-origin');
@@ -93,12 +113,12 @@ async function main() {
     try { body = JSON.parse(text); } catch (_) {}
     postResult = { res, acao, body, elapsedMs };
   } catch (e) {
-    check('POST from dev origin', false, String(e && e.message ? e.message : e));
+    check(`POST from ${TARGET_ENV} origin`, false, String(e && e.message ? e.message : e));
   }
   if (postResult) {
     const { res, acao, body, elapsedMs } = postResult;
-    check('POST from dev origin returns 200', res.status === 200, `${res.status}, ${elapsedMs} ms`);
-    check('CORS allows dev Space origin', acao === DEV_ORIGIN, `ACAO=${acao}`);
+    check(`POST from ${TARGET_ENV} origin returns 200`, res.status === 200, `${res.status}, ${elapsedMs} ms`);
+    check(`CORS allows ${TARGET_ENV} Space origin`, acao === ALLOWED_ORIGIN, `ACAO=${acao}`);
     if (body && body.properties) {
       check('requestedTier preserved', body.properties.requestedTier === 'local-pc', `requestedTier=${body.properties.requestedTier}`);
       const expectedTier = health && health.data ? health.data.tier : 'cloud-free';
@@ -111,8 +131,14 @@ async function main() {
     }
   }
 
-  // 3. CORS from disallowed origins. A browser blocks these because the header is absent.
-  for (const origin of ['https://huggingface.co', 'https://example.com']) {
+  // 3. CORS from origins outside the allow-list. A browser blocks these because
+  // the header is absent. This includes the other environment's Space origin.
+  const blockedOrigins = [
+    { origin: BLOCKED_ORIGIN, label: TARGET_ENV === 'dev' ? 'prod' : 'dev' },
+    { origin: 'https://huggingface.co', label: 'huggingface.co' },
+    { origin: 'https://example.com', label: 'example.com' },
+  ];
+  for (const { origin, label } of blockedOrigins) {
     try {
       const { res } = await timedFetch(`${BASE}/api/octilinearize`, {
         method: 'POST',
@@ -121,26 +147,10 @@ async function main() {
       });
       const acao = res.headers.get('access-control-allow-origin');
       await res.text();
-      check(`CORS blocks ${origin}`, acao === null || acao !== origin, `ACAO=${acao}`);
+      check(`CORS blocks ${label} origin`, acao === null || acao !== origin, `ACAO=${acao}`);
     } catch (e) {
-      check(`CORS blocks ${origin}`, false, String(e && e.message ? e.message : e));
+      check(`CORS blocks ${label} origin`, false, String(e && e.message ? e.message : e));
     }
-  }
-
-  // Prod origin check is informational (it must be in Render CORS_ORIGINS).
-  try {
-    const { res } = await timedFetch(`${BASE}/`);
-    void res;
-    const { res: r2 } = await timedFetch(`${BASE}/api/octilinearize`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: PROD_ORIGIN },
-      body: JSON.stringify({ geojson, tier: 'cloud-free' }),
-    });
-    const acao = r2.headers.get('access-control-allow-origin');
-    await r2.text();
-    console.log(`${acao === PROD_ORIGIN ? 'PASS' : 'WARN'}  CORS for prod origin ${PROD_ORIGIN} — ACAO=${acao}`);
-  } catch (e) {
-    console.log(`WARN  prod origin check failed: ${e && e.message ? e.message : e}`);
   }
 
   console.log(failures === 0 ? '\nAll live checks passed.' : `\n${failures} live check(s) failed.`);

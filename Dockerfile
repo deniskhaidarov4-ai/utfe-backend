@@ -43,8 +43,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    # The image build links `loom` against the COIN-OR CBC libraries that the
+    # builder stage installs (coinor-libcbc-dev), so the runtime needs them too.
+    # coinor-libcbc3 pulls in libCbcSolver, libCgl, libClp, libOsi and libCoinUtils.
     apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates libglpk40 libgmp10 libltdl7 zlib1g \
+      ca-certificates libglpk40 libgmp10 libltdl7 zlib1g coinor-libcbc3 \
       python3 python3-numpy python3-scipy \
     && rm -rf /var/lib/apt/lists/*
 

@@ -2,7 +2,7 @@ name: Build and push backend image
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -13,14 +13,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      # main -> prod Render service, dev -> dev Render service.
+      RENDER_DEPLOY_HOOK_URL: ${{ github.ref_name == 'dev' && secrets.RENDER_DEPLOY_HOOK_URL_DEV || secrets.RENDER_DEPLOY_HOOK_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Lowercase image name
+      - name: Image tags
         id: meta
-        run: echo "repo=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+        run: |
+          repo=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref_name }}" = "dev" ]; then
+            echo "channel=dev" >> "$GITHUB_OUTPUT"
+            echo "tags=ghcr.io/$repo:dev,ghcr.io/$repo:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          else
+            echo "channel=latest" >> "$GITHUB_OUTPUT"
+            echo "tags=ghcr.io/$repo:latest,ghcr.io/$repo:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -38,7 +48,7 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
-          tags: ghcr.io/${{ steps.meta.outputs.repo }}:${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
@@ -47,7 +57,7 @@ jobs:
       - name: Trigger Render deploy
         if: env.RENDER_DEPLOY_HOOK_URL != ''
         env:
-          IMAGE: ghcr.io/${{ steps.meta.outputs.repo }}:${{ github.sha }}
+          IMAGE: ghcr.io/${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.channel }}
         run: |
           ENC=$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$IMAGE")
           curl -fsS -X POST "${RENDER_DEPLOY_HOOK_URL}&imgURL=${ENC}"

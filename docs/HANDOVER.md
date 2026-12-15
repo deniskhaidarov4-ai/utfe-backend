@@ -155,6 +155,37 @@ so nothing existing was removed or restructured.
 - No end-to-end browser test of failover was run; failover logic is covered by
   unit tests with injected fetch.
 
+## Dev and prod backends
+
+| | prod | dev |
+| --- | --- | --- |
+| GitHub branch | `main` | `dev` |
+| Image tag | `ghcr.io/deniskhaidarov4-ai/utfe-backend:latest` (plus `:<sha>`) | `ghcr.io/deniskhaidarov4-ai/utfe-backend:dev` (plus `:<sha>`) |
+| Render service | `utfe-backend`, `https://utfe-backend.onrender.com` | `utfe-backend-dev`, `https://utfe-backend-dev.onrender.com` |
+| Render deploy hook secret | `RENDER_DEPLOY_HOOK_URL` | `RENDER_DEPLOY_HOOK_URL_DEV` |
+| Frontend Space | prod Space | dev Space |
+| `CORS_ORIGINS` | prod Space origin only | dev Space origin only |
+| `NODE_TIER` | `cloud-free` | `cloud-free` |
+
+`.github/workflows/docker-publish.yml` runs on every push to `main` or `dev`:
+
+- `dev` push: builds and pushes `:dev` and `:<sha>`, then calls the dev hook.
+- `main` push: builds and pushes `:latest` and `:<sha>`, then calls the prod hook.
+
+A push to `dev` does not touch prod. A push to `main` does not touch dev.
+The desktop Compose pulls `:latest`, which comes from `main`.
+
+Frontend files per Space are the same except `metroConfig.js`: the dev Space
+uses `https://utfe-backend-dev.onrender.com` for the cloud candidate, and the
+prod Space keeps `https://utfe-backend.onrender.com`. `contractVersion` must
+match on both sides.
+
+The runtime image installs `coinor-libcbc3` because the Docker build links
+`loom` against the COIN-OR libraries that the builder stage installs.
+`scripts/verify-live.mjs` checks CORS for the dev origin; on the dev backend
+use `BACKEND_URL=https://utfe-backend-dev.onrender.com` (the prod origin check
+is a WARN there, as expected).
+
 ## Manual steps for you
 
 1. **Backend deploy**
@@ -163,10 +194,9 @@ so nothing existing was removed or restructured.
      Render. (`RENDER_DEPLOY_HOOK_URL` is already set; do not print it.)
    - Render env (already set; confirm only):
      - `NODE_TIER=cloud-free`
-     - `CORS_ORIGINS` must contain exactly:
-       `https://dhyder-ufa-transit-flow-estimation-dev.static.hf.space` and
-       `https://dhyder-ufa-transit-flow-estimation.static.hf.space`
-       (both were confirmed allowed on the live stub).
+     - `CORS_ORIGINS` must contain only the prod Space origin:
+       `https://dhyder-ufa-transit-flow-estimation.static.hf.space`.
+       The dev Space origin belongs to the dev Render service only.
      - Do not set `PORT` (Render injects 10000).
    - After deploy run:
      ```bash

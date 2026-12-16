@@ -8,9 +8,6 @@ const { tierConfig } = require('../tiers');
 
 const ALLOWED_BASE_GRAPHS = new Set(['octilinear', 'ortholinear', 'orthoradial']);
 
-// Layout mode: 'octilinear' (snapped to 45-degree grid) or 'geographic' (real lon, lat preserved)
-const LAYOUT_MODES = new Set(['octilinear', 'geographic']);
-
 // Helper: offset a polyline perpendicular to its direction by offsetMeters.
 // Positive offset shifts right (when facing along the line), negative shifts left.
 function offsetPolyline(coords, offsetMeters) {
@@ -191,14 +188,10 @@ class LoomHandler {
     const inputBuf = Buffer.from(JSON.stringify(input));
     const cfg = tierConfig(tier);
     const options = input.properties && input.properties.options ? input.properties.options : {};
-    const layout = options.layout;
-    if (layout && !LAYOUT_MODES.has(layout)) {
-      throw loomError('BAD_REQUEST', 'Unknown layout mode: ' + layout + '. Allowed: ' + Array.from(LAYOUT_MODES).join(', '), { status: 400, retryable: false });
-    }
     const stages = [
       { name: 'topo', args: [] },
       { name: 'loom', args: ['-m', 'comb-no-ilp', '--ilp-solver', 'glpk'] },
-      ...(layout !== 'geographic' ? [{ name: 'octi', args: this.octiArgs(tier, options || {}) }] : []),
+      { name: 'octi', args: this.octiArgs(tier, options || {}) },
     ];
 
     const start = Date.now();

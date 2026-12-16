@@ -26,15 +26,14 @@ function hashKey(geojson, tier, options) {
 }
 
 // Merge request body options into geojson.properties.options so the Loom
-// handler can read them (e.g. layout, gridSize, baseGraph, maxGridDist).
-// Handles both flat ({ layout: 'geographic' }) and nested ({ options: {...} }) forms.
-function mergeBodyOptionsIntoGeojson(geojson, bodyOptions, { forceGeographic = false } = {}) {
+// handler can read them (e.g. gridSize, baseGraph, maxGridDist, lineSpacing).
+// Handles both flat and nested ({ options: {...} }) forms.
+function mergeBodyOptionsIntoGeojson(geojson, bodyOptions) {
   if (!geojson || typeof geojson !== 'object') return geojson;
   const inner = (bodyOptions && bodyOptions.options && typeof bodyOptions.options === 'object')
     ? bodyOptions.options
     : (bodyOptions || {});
   const merged = { ...((geojson.properties && geojson.properties.options) || {}), ...inner };
-  if (forceGeographic && !merged.layout) merged.layout = 'geographic';
   if (!geojson.properties) geojson.properties = {};
   geojson.properties.options = merged;
   return geojson;
@@ -65,7 +64,7 @@ function createApp(overrides = {}) {
 
   // Handler registry. LOOM is the first handler; future NumPy/SciPy and
   // OR-Tools endpoints register here and inherit queue, timeout, tier and cache.
-  const handlers = { octilinearize: loom, geographic: loom, ...(overrides.handlers || {}) };
+  const handlers = { octilinearize: loom, ...(overrides.handlers || {}) };
   const dispatcher = new Dispatcher({
     concurrency: cfg.concurrency,
     queueMax: cfg.queueMax,
@@ -212,89 +211,6 @@ function createApp(overrides = {}) {
     }
   });
 
-  app.post('/api/geographic', async (req, res) => {
-    const body = req.body || {};
-    const { geojson, tier, options } = body;
-    if (!geojson) {
-      return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'geojson required', retryable: false } });
-    }
-    const requestedTier = normalizeRequestedTier(tier);
-    const effectiveTier = clampTier(requestedTier);
-    const effectiveCfg = tierConfig(effectiveTier);
-
-    const rate = rateLimiter.consume(req.ip || 'unknown');
-    if (!rate.allowed) {
-      res.setHeader('Retry-After', String(rate.retryAfterSec));
-      return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests', retryable: true, retryAfterSec: rate.retryAfterSec } });
-    }
-
-    const cacheKey = hashKey(geojson, effectiveTier, options);
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      res.setHeader('X-Metro-Cache', 'hit');
-      res.setHeader('X-Metro-Tier', effectiveTier);
-      res.setHeader('X-Metro-Backend', 'loom');
-      return res.json({
-        ...cached,
-        properties: { ...(cached.properties || {}), requestedTier, tier: effectiveTier, cached: true },
-      });
-    }
-
-    const handler = handlers.geographic;
-    if (!handler || (typeof handler.available === 'function' && !handler.available())) {
-      return res.status(503).json({
-        error: { code: 'LOOM_UNAVAILABLE', message: 'Layout handler is not available on this node', retryable: true },
-      });
-    }
-
-    // /api/geographic always uses geographic layout unless explicitly overridden.
-    const geojsonWithOpts = mergeBodyOptionsIntoGeojson(JSON.parse(JSON.stringify(geojson)), options, { forceGeographic: true });
-
-    try {
-      const result = await dispatcher.enqueue(handler, geojsonWithOpts, {
-        tier: effectiveTier,
-        timeoutMs: effectiveCfg.timeoutMs,
-      });
-      if (!result || result.type !== 'FeatureCollection') {
-        return res.status(503).json({ error: { code: 'HANDLER_BAD_OUTPUT', message: 'Handler returned no FeatureCollection', retryable: true } });
-      }
-      const out = {
-        ...result,
-        properties: {
-          ...(geojson.properties || {}),
-          ...(result.properties || {}),
-          requestedTier,
-          tier: effectiveTier,
-          cached: false,
-        },
-      };
-      // Cache only successful results, without per-request tier request fields.
-      const toCache = { ...out, properties: { ...out.properties } };
-      delete toCache.properties.requestedTier;
-      delete toCache.properties.tier;
-      delete toCache.properties.cached;
-      cache.set(cacheKey, toCache);
-      res.setHeader('X-Metro-Cache', 'miss');
-      res.setHeader('X-Metro-Tier', effectiveTier);
-      res.setHeader('X-Metro-Backend', 'loom');
-      return res.json(out);
-    } catch (err) {
-      const status = err && err.status ? err.status : 503;
-      if (status === 504) res.setHeader('Retry-After', '2');
-      if (status === 503 && err && err.code === 'QUEUE_FULL') res.setHeader('Retry-After', '5');
-      return res.status(status).json({
-        error: {
-          code: (err && err.code) || 'HANDLER_FAILED',
-          message: (err && err.message) || 'Layout failed',
-          retryable: err && err.retryable !== undefined ? err.retryable : true,
-          ...(err && err.stage ? { stage: err.stage } : {}),
-        },
-      });
-    }
-  });
-
-  // Generic dispatcher entry for future handlers (NumPy/SciPy ridership, OR-Tools).
-  // The handler name must exist in the registry.
   app.post('/api/dispatch/:name', async (req, res) => {
     const name = req.params.name;
     const handler = handlers[name];

@@ -576,11 +576,9 @@ export function workspaceToLoomGeoJSON(workspace, options = {}) {
   if (options && typeof options.baseGraph === 'string') cleanOptions.baseGraph = options.baseGraph;
   if (options && Number.isFinite(Number(options.maxGridDist))) cleanOptions.maxGridDist = Number(options.maxGridDist);
   if (options && Number.isFinite(Number(options.lineSpacing))) cleanOptions.lineSpacing = Number(options.lineSpacing);
-  // Preserve layout mode (e.g. 'geographic') so the backend can skip octi.
+  // Preserve lineSpacing option (for lateral offset of overlapping lines).
   // Accept both top-level and nested (options.options) forms.
   const innerOpts = (options && options.options && typeof options.options === 'object') ? options.options : {};
-  if (typeof innerOpts.layout === 'string') cleanOptions.layout = innerOpts.layout;
-  if (typeof options.layout === 'string') cleanOptions.layout = options.layout;
   if (Number.isFinite(Number(innerOpts.lineSpacing))) cleanOptions.lineSpacing = Number(innerOpts.lineSpacing);
   if (Number.isFinite(Number(options.lineSpacing))) cleanOptions.lineSpacing = Number(options.lineSpacing);
 

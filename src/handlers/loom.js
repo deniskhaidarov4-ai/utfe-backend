@@ -11,6 +11,68 @@ const ALLOWED_BASE_GRAPHS = new Set(['octilinear', 'ortholinear', 'orthoradial']
 // Layout mode: 'octilinear' (snapped to 45-degree grid) or 'geographic' (real lon, lat preserved)
 const LAYOUT_MODES = new Set(['octilinear', 'geographic']);
 
+// Helper: offset a polyline perpendicular to its direction by offsetMeters.
+// Positive offset shifts right (when facing along the line), negative shifts left.
+function offsetPolyline(coords, offsetMeters) {
+  if (!Array.isArray(coords) || coords.length < 2 || !offsetMeters) {
+    return Array.isArray(coords) ? coords.map((c) => [Number(c[0]), Number(c[1])]) : [];
+  }
+  const pts = coords.map((c) => [Number(c[0]), Number(c[1])]);
+  const n = pts.length;
+
+  // Segment normals (perpendicular to each segment)
+  const segNormals = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1][0] - pts[i][0];
+    const dy = pts[i + 1][1] - pts[i][1];
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (len === 0) {
+      segNormals.push([0, 0]);
+    } else {
+      segNormals.push([-dy / len, dx / len]);
+    }
+  }
+
+  // Average normals at vertices for smooth offset
+  const vertexNormals = [];
+  for (let i = 0; i < n; i++) {
+    let nx, ny;
+    if (i === 0) {
+      nx = segNormals[0][0];
+      ny = segNormals[0][1];
+    } else if (i === n - 1) {
+      nx = segNormals[segNormals.length - 1][0];
+      ny = segNormals[segNormals.length - 1][1];
+    } else {
+      nx = segNormals[i - 1][0] + segNormals[i][0];
+      ny = segNormals[i - 1][1] + segNormals[i][1];
+      const nlen = Math.sqrt(nx * nx + ny * ny);
+      if (nlen > 0) {
+        nx /= nlen;
+        ny /= nlen;
+      } else {
+        nx = 0;
+        ny = 0;
+      }
+    }
+    vertexNormals.push([nx, ny]);
+  }
+
+  // Apply offset (convert meters to degrees)
+  const result = [];
+  for (let i = 0; i < n; i++) {
+    const [lon, lat] = pts[i];
+    const [nx, ny] = vertexNormals[i];
+    const latRad = (lat * Math.PI) / 180;
+    const metersPerDegLat = 111139;
+    const metersPerDegLon = 111139 * Math.cos(latRad);
+    const offsetDegLon = metersPerDegLon > 0 ? (offsetMeters * nx) / metersPerDegLon : 0;
+    const offsetDegLat = (offsetMeters * ny) / metersPerDegLat;
+    result.push([lon + offsetDegLon, lat + offsetDegLat]);
+  }
+  return result;
+}
+
 function loomError(code, message, extra = {}) {
   const err = new Error(message);
   err.code = code;
@@ -157,7 +219,8 @@ class LoomHandler {
       throw loomError('LOOM_BAD_OUTPUT', 'LOOM output is not a GeoJSON FeatureCollection');
     }
     const stageNames = stages.map((s) => s.name);
-    return this.reattach(input, output, tier, stageNames);
+    const result = this.reattach(input, output, tier, stageNames);
+    return this.applyLateralOffset(result, options || {});
   }
 
   runStage(stage, args, inputBuf, timeoutMs, ctx) {
@@ -244,6 +307,42 @@ class LoomHandler {
         }
       }
     });
+  }
+
+  applyLateralOffset(output, options = {}) {
+    const spacing = Number.isFinite(Number(options.lineSpacing)) ? Number(options.lineSpacing) : 100;
+    if (spacing <= 0) return output;
+
+    const lines = (output.features || []).filter((f) => f && f.geometry && f.geometry.type === 'LineString');
+
+    // Group by exact geometry hash
+    const groups = new Map();
+    for (const line of lines) {
+      const key = JSON.stringify(line.geometry.coordinates);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(line);
+    }
+
+    // For groups with multiple lines, apply perpendicular offset
+    for (const group of groups.values()) {
+      if (group.length <= 1) continue;
+      // Sort by first line id for consistent offset direction
+      group.sort((a, b) => {
+        const aId = (a.properties && a.properties.lines && a.properties.lines[0] && a.properties.lines[0].id) || '';
+        const bId = (b.properties && b.properties.lines && b.properties.lines[0] && b.properties.lines[0].id) || '';
+        return String(aId).localeCompare(String(bId));
+      });
+      const n = group.length;
+      for (let i = 0; i < n; i++) {
+        const offset = (i - (n - 1) / 2) * spacing;
+        group[i].geometry = {
+          ...group[i].geometry,
+          coordinates: offsetPolyline(group[i].geometry.coordinates, offset),
+        };
+      }
+    }
+
+    return output;
   }
 
   reattach(input, output, tier, stages) {

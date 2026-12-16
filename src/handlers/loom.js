@@ -70,6 +70,13 @@ function offsetPolyline(coords, offsetMeters) {
   return result;
 }
 
+// Compute a line's "direction signature" for grouping branched lines
+// that share a common prefix: hash of the first N coordinates.
+function lineDirectionKey(coords, prefixCount = 3) {
+  const limited = coords.slice(0, Math.min(prefixCount, coords.length));
+  return JSON.stringify(limited);
+}
+
 function loomError(code, message, extra = {}) {
   const err = new Error(message);
   err.code = code;
@@ -296,7 +303,7 @@ class LoomHandler {
       } catch (e) {
         if (!e || e.code !== 'EPIPE') {
           try { child.kill('SIGKILL'); } catch (_) {}
-          finish(loomError('LOOM_IO_FAILED', 'Cannot write to LOOM stage ' + stage + ': ' + e.message));
+          finish(loomError('LOOM_IO_FAILED', 'Cannot write to LOOM stage ' + stage + ': + e.message'));
         }
       }
     });
@@ -308,29 +315,63 @@ class LoomHandler {
 
     const lines = (output.features || []).filter((f) => f && f.geometry && f.geometry.type === 'LineString');
 
-    // Group by exact geometry hash
+    // Group lines by direction key (shared prefix of first N coordinates).
+    // This handles branched lines that share a common prefix, not just
+    // identical full geometry.
     const groups = new Map();
     for (const line of lines) {
-      const key = JSON.stringify(line.geometry.coordinates);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(line);
+      const coords = line.geometry.coordinates;
+      const directionKey = lineDirectionKey(coords);
+      if (!groups.has(directionKey)) groups.set(directionKey, []);
+      groups.get(directionKey).push(line);
     }
 
-    // For groups with multiple lines, apply perpendicular offset
     for (const group of groups.values()) {
       if (group.length <= 1) continue;
+
       // Sort by first line id for consistent offset direction
       group.sort((a, b) => {
         const aId = (a.properties && a.properties.lines && a.properties.lines[0] && a.properties.lines[0].id) || '';
         const bId = (b.properties && b.properties.lines && b.properties.lines[0] && b.properties.lines[0].id) || '';
         return String(aId).localeCompare(String(bId));
       });
+
+      // Find common prefix length across all lines in the group
+      let commonPrefixLen = 0;
+      const minLen = Math.min(...group.map((l) => l.geometry.coordinates.length));
+      for (let i = 0; i < minLen; i++) {
+        const ref = JSON.stringify(group[0].geometry.coordinates[i]);
+        if (group.every((l) => JSON.stringify(l.geometry.coordinates[i]) === ref)) {
+          commonPrefixLen = i + 1;
+        } else {
+          break;
+        }
+      }
+
       const n = group.length;
       for (let i = 0; i < n; i++) {
         const offset = (i - (n - 1) / 2) * spacing;
+        const coords = group[i].geometry.coordinates;
+        const result = coords.map((c) => [Number(c[0]), Number(c[1])]);
+
+        if (commonPrefixLen >= 2) {
+          // Offset only the common prefix portion
+          const prefixCoords = coords.slice(0, commonPrefixLen);
+          const offsetPrefix = offsetPolyline(prefixCoords, offset);
+          for (let j = 0; j < commonPrefixLen; j++) {
+            result[j] = offsetPrefix[j];
+          }
+        } else {
+          // No shared prefix beyond first point - offset whole line
+          const offsetCoords = offsetPolyline(coords, offset);
+          for (let j = 0; j < coords.length; j++) {
+            result[j] = offsetCoords[j];
+          }
+        }
+
         group[i].geometry = {
           ...group[i].geometry,
-          coordinates: offsetPolyline(group[i].geometry.coordinates, offset),
+          coordinates: result,
         };
       }
     }
@@ -396,4 +437,4 @@ class LoomHandler {
   }
 }
 
-module.exports = { LoomHandler };
+module.exports = { LoomHandler, offsetPolyline, applyLateralOffset: (output, options) => new LoomHandler({ enabled: false }).applyLateralOffset(output, options) };

@@ -8,6 +8,9 @@ const { tierConfig } = require('../tiers');
 
 const ALLOWED_BASE_GRAPHS = new Set(['octilinear', 'ortholinear', 'orthoradial']);
 
+// Layout mode: 'octilinear' (snapped to 45-degree grid) or 'geographic' (real lon, lat preserved)
+const LAYOUT_MODES = new Set(['octilinear', 'geographic']);
+
 function loomError(code, message, extra = {}) {
   const err = new Error(message);
   err.code = code;
@@ -126,10 +129,14 @@ class LoomHandler {
     const inputBuf = Buffer.from(JSON.stringify(input));
     const cfg = tierConfig(tier);
     const options = input.properties && input.properties.options ? input.properties.options : {};
+    const layout = options.layout;
+    if (layout && !LAYOUT_MODES.has(layout)) {
+      throw loomError('BAD_REQUEST', 'Unknown layout mode: ' + layout + '. Allowed: ' + Array.from(LAYOUT_MODES).join(', '), { status: 400, retryable: false });
+    }
     const stages = [
       { name: 'topo', args: [] },
       { name: 'loom', args: ['-m', 'comb-no-ilp', '--ilp-solver', 'glpk'] },
-      { name: 'octi', args: this.octiArgs(tier, options || {}) },
+      ...(layout !== 'geographic' ? [{ name: 'octi', args: this.octiArgs(tier, options || {}) }] : []),
     ];
 
     const start = Date.now();
@@ -149,7 +156,8 @@ class LoomHandler {
     if (!output || output.type !== 'FeatureCollection' || !Array.isArray(output.features)) {
       throw loomError('LOOM_BAD_OUTPUT', 'LOOM output is not a GeoJSON FeatureCollection');
     }
-    return this.reattach(input, output, tier);
+    const stageNames = stages.map((s) => s.name);
+    return this.reattach(input, output, tier, stageNames);
   }
 
   runStage(stage, args, inputBuf, timeoutMs, ctx) {
@@ -168,7 +176,7 @@ class LoomHandler {
           cwd: os.tmpdir(),
         });
       } catch (e) {
-        reject(loomError('LOOM_SPAWN_FAILED', `Cannot start LOOM stage ${stage}: ${e.message}`));
+        reject(loomError('LOOM_SPAWN_FAILED', 'Cannot start LOOM stage ' + stage + ': ' + e.message));
         return;
       }
       if (ctx.setChild) ctx.setChild(child);
@@ -188,7 +196,7 @@ class LoomHandler {
       };
       const onAbort = () => {
         try { child.kill('SIGKILL'); } catch (_) {}
-        finish(loomError('TIMEOUT', `LOOM stage ${stage} aborted`, { status: 504 }));
+        finish(loomError('TIMEOUT', 'LOOM stage ' + stage + ' aborted', { status: 504 }));
       };
       if (ctx.signal) {
         if (ctx.signal.aborted) { onAbort(); return; }
@@ -197,7 +205,7 @@ class LoomHandler {
       const timer = setTimeout(() => {
         killedForTimeout = true;
         try { child.kill('SIGKILL'); } catch (_) {}
-        finish(loomError('TIMEOUT', `LOOM stage ${stage} timed out`));
+        finish(loomError('TIMEOUT', 'LOOM stage ' + stage + ' timed out'));
       }, timeoutMs);
 
       child.stdout.on('data', (chunk) => stdout.push(chunk));
@@ -206,7 +214,7 @@ class LoomHandler {
         if (stderr.length > 8192) stderr = stderr.slice(-8192);
       });
       child.on('error', (e) => {
-        finish(loomError('LOOM_SPAWN_FAILED', `LOOM stage ${stage} failed to start: ${e.message}`));
+        finish(loomError('LOOM_SPAWN_FAILED', 'LOOM stage ' + stage + ' failed to start: ' + e.message));
       });
       child.on('close', (code, signal) => {
         if (killedForTimeout) return;
@@ -214,7 +222,7 @@ class LoomHandler {
           finish(null, Buffer.concat(stdout));
         } else {
           const tail = stderr.trim().split('\n').slice(-6).join('\n');
-          finish(loomError('LOOM_STAGE_FAILED', `LOOM stage ${stage} exited with ${signal || code}: ${tail}`, {
+          finish(loomError('LOOM_STAGE_FAILED', 'LOOM stage ' + stage + ' exited with ' + signal + ': ' + tail, {
             stage,
             exitCode: code,
             signal: signal || null,
@@ -232,13 +240,13 @@ class LoomHandler {
       } catch (e) {
         if (!e || e.code !== 'EPIPE') {
           try { child.kill('SIGKILL'); } catch (_) {}
-          finish(loomError('LOOM_IO_FAILED', `Cannot write to LOOM stage ${stage}: ${e.message}`));
+          finish(loomError('LOOM_IO_FAILED', 'Cannot write to LOOM stage ' + stage + ': ' + e.message));
         }
       }
     });
   }
 
-  reattach(input, output) {
+  reattach(input, output, tier, stages) {
     const metaById = new Map();
     for (const f of input.features) {
       if (f && f.geometry && f.geometry.type === 'Point') {
@@ -290,7 +298,7 @@ class LoomHandler {
       ...(input.properties || {}),
       ...(output.properties || {}),
       engine: 'loom',
-      stage: ['topo', 'loom', 'octi'],
+      stage: Array.isArray(stages) && stages.length ? stages : ['topo', 'loom', 'octi'],
     };
     return { type: 'FeatureCollection', properties: outProps, features };
   }

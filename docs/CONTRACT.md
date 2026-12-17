@@ -137,6 +137,8 @@ Top level: `{ "type": "FeatureCollection", "properties": {}, "features": [...] }
 | `gridSize` | string | number with optional `%`, e.g. `"3"` or `"2.5%"`; passed to `octi -g` |
 | `baseGraph` | string | `"octilinear"`, `"ortholinear"` or `"orthoradial"`; passed to `octi -b`; default `octilinear` |
 | `maxGridDist` | number | integer 1 to 10; passed to `octi --max-grid-dist` |
+| `maxAggrDist` | number | integer 0 to 1000; passed to `topo --max-aggr-dist` |
+| `geoPen` | number | integer 0 to 100; passed to `octi --geo-pen` |
 
 ### Point feature — one per canonical stop or waypoint
 

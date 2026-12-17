@@ -164,7 +164,7 @@ function createApp(overrides = {}) {
       });
     }
 
-    // Merge body options (e.g. gridSize, baseGraph, maxGridDist, lineSpacing) into geojson.properties.options
+    // Merge body options (e.g. gridSize, baseGraph, maxGridDist, maxAggrDist, geoPen, lineSpacing) into geojson.properties.options
     // so the Loom handler can read them.
     const geojsonWithOpts = mergeBodyOptionsIntoGeojson(JSON.parse(JSON.stringify(geojson)), options);
 

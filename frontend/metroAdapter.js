@@ -575,11 +575,15 @@ export function workspaceToLoomGeoJSON(workspace, options = {}) {
   if (options && typeof options.gridSize === 'string') cleanOptions.gridSize = options.gridSize;
   if (options && typeof options.baseGraph === 'string') cleanOptions.baseGraph = options.baseGraph;
   if (options && Number.isFinite(Number(options.maxGridDist))) cleanOptions.maxGridDist = Number(options.maxGridDist);
+  if (options && Number.isFinite(Number(options.maxAggrDist))) cleanOptions.maxAggrDist = Number(options.maxAggrDist);
+  if (options && Number.isFinite(Number(options.geoPen))) cleanOptions.geoPen = Number(options.geoPen);
   if (options && Number.isFinite(Number(options.lineSpacing))) cleanOptions.lineSpacing = Number(options.lineSpacing);
   // Preserve lineSpacing option (for lateral offset of overlapping lines).
   // Accept both top-level and nested (options.options) forms.
   const innerOpts = (options && options.options && typeof options.options === 'object') ? options.options : {};
   if (Number.isFinite(Number(innerOpts.lineSpacing))) cleanOptions.lineSpacing = Number(innerOpts.lineSpacing);
+  if (Number.isFinite(Number(innerOpts.maxAggrDist))) cleanOptions.maxAggrDist = Number(innerOpts.maxAggrDist);
+  if (Number.isFinite(Number(innerOpts.geoPen))) cleanOptions.geoPen = Number(innerOpts.geoPen);
   if (Number.isFinite(Number(options.lineSpacing))) cleanOptions.lineSpacing = Number(options.lineSpacing);
 
   return {

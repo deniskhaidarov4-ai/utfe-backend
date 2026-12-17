@@ -1,5 +1,4 @@
 // metroInit.js — mounts the Metro view toggle and keeps it in sync with state.
-//
 // The existing Geographic map is never restructured. The Metro view is an
 // overlay panel inside the Map tab; switching views only toggles CSS classes.
 
@@ -38,7 +37,7 @@ function updateStatusFromRouter(s) {
   const active = s.activeBackend || '';
   const st = s.activeState || '';
   if (active && active !== 'client-snap') {
-    setStatus(`Layout: checking ${active}${st ? ` (${st})` : ''}…`);
+    setStatus(`Layout: checking ${active}${st ? ` (${st})` : ''}...`);
   }
 }
 
@@ -90,6 +89,7 @@ export async function refreshMetro(force = false) {
     if (c) {
       renderMetro(c, result.geojson, {
         workspace: ws,
+        lineSpacing: result.geojson.properties && result.geojson.properties.options && result.geojson.properties.options.lineSpacing,
       });
     }
     const tier = result.tier || (result.geojson.properties && result.geojson.properties.tier) || '?';
@@ -137,10 +137,53 @@ function initToggle() {
     }, 150);
   });
 
+  // Initialize layout option sliders.
+  initLayoutOptions();
+
   let saved = 'geo';
   try { saved = localStorage.getItem(VIEW_KEY) || 'geo'; } catch (_) {}
   if (saved === 'metro') setMetroView('metro');
   else updateRouteButtons('geo');
+}
+
+/** Add slider controls for maxAggrDist, geoPen, and lineSpacing. */
+function initLayoutOptions() {
+  const container = document.getElementById('metroLayoutOptions');
+  if (!container) return;
+
+  const layoutOptions = getLayoutOptions();
+
+  const createSlider = (name, min, max, step, defaultVal, unit) => {
+    const entry = document.createElement('div');
+    entry.className = 'metro-layout-option';
+    entry.innerHTML = `
+      <label class="metro-layout-label">${name}: <span class="metro-layout-value" id="metro-${name}-val">${defaultVal}</span> ${unit}</label>
+      <input type="range" class="metro-layout-slider" id="metro-${name}-slider" min="${min}" max="${max}" step="${step}" value="${defaultVal}">
+    `;
+    container.appendChild(entry);
+
+    const slider = entry.querySelector('input');
+    const valueSpan = entry.querySelector('.metro-layout-value');
+
+    slider.value = layoutOptions[name] !== undefined ? layoutOptions[name] : defaultVal;
+    valueSpan.textContent = slider.value;
+
+    slider.addEventListener('input', () => {
+      const v = Number(slider.value);
+      valueSpan.textContent = v;
+      layoutOptions[name] = v;
+      try { localStorage.setItem('metroLayoutOptions', JSON.stringify(layoutOptions)); } catch (_) {}
+      refreshMetro(true);
+    });
+    return slider;
+  };
+
+  // maxAggrDist: 0 to 1000 m, step 5, default 10
+  createSlider('maxAggrDist', 0, 1000, 5, 10, 'm');
+  // geoPen: 0 to 100, step 1, default 5
+  createSlider('geoPen', 0, 100, 1, 5, '');
+  // lineSpacing: 0 to 200, step 10, default 100
+  createSlider('lineSpacing', 0, 200, 10, 100, '');
 }
 
 function wrapDrawAllRoutes() {

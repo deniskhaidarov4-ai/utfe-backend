@@ -406,3 +406,42 @@ test('cache hit returns the same layout without new backend calls', async () => 
   assert.equal(second.backend, first.backend);
   assert.equal(calls, callsAfterFirst);
 });
+
+test('request body sends default maxAggrDist and geoPen so parallel branches separate', async () => {
+  let postBody = null;
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith('/')) return jsonResponse({ status: 'ok', tier: 'local-pc' });
+    postBody = JSON.parse(init.body);
+    return jsonResponse({ type: 'FeatureCollection', properties: { tier: 'local-pc' }, features: [] });
+  };
+  const router = createMetroRouter({
+    backends: [{ id: 'local-a', url: 'https://a.test', kind: 'local' }],
+    fetchImpl,
+    cache: new MemoryLRU(),
+  });
+  const ws = makeWorkspace({ a: makeStop('A', 54.70, 55.90), b: makeStop('B', 54.71, 55.91) }, { R: { ids: ['a', 'b'] } });
+  await router.getMetroLayout(ws);
+  assert.ok(postBody, 'POST was sent');
+  assert.equal(postBody.options.maxAggrDist, 10);
+  assert.equal(postBody.options.geoPen, 5);
+  assert.equal(postBody.geojson.properties.options.maxAggrDist, 10);
+  assert.equal(postBody.geojson.properties.options.geoPen, 5);
+});
+
+test('caller options override default layout options in the request body', async () => {
+  let postBody = null;
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith('/')) return jsonResponse({ status: 'ok', tier: 'local-pc' });
+    postBody = JSON.parse(init.body);
+    return jsonResponse({ type: 'FeatureCollection', properties: { tier: 'local-pc' }, features: [] });
+  };
+  const router = createMetroRouter({
+    backends: [{ id: 'local-a', url: 'https://a.test', kind: 'local' }],
+    fetchImpl,
+    cache: new MemoryLRU(),
+  });
+  const ws = makeWorkspace({ a: makeStop('A', 54.70, 55.90), b: makeStop('B', 54.71, 55.91) }, { R: { ids: ['a', 'b'] } });
+  await router.getMetroLayout(ws, { options: { maxAggrDist: 25, geoPen: 2 } });
+  assert.equal(postBody.options.maxAggrDist, 25);
+  assert.equal(postBody.options.geoPen, 2);
+});

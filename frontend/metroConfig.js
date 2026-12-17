@@ -28,6 +28,32 @@ export const DEFAULT_BACKENDS = [
   },
 ];
 
+// Layout options sent to the backend with every request. maxAggrDist stops
+// topo from merging nearby parallel branches into one corridor. geoPen keeps
+// lines close to their geographic course. Override at runtime with
+// localStorage.metroLayoutOptions or window.METRO_LAYOUT_OPTIONS.
+export const DEFAULT_LAYOUT_OPTIONS = {
+  maxAggrDist: 10,
+  geoPen: 5,
+};
+
+export function getLayoutOptions() {
+  let opts = { ...DEFAULT_LAYOUT_OPTIONS };
+  try {
+    const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('metroLayoutOptions') : null;
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (parsed && typeof parsed === 'object') opts = { ...opts, ...parsed };
+    }
+  } catch (_) {}
+  try {
+    if (typeof window !== 'undefined' && window.METRO_LAYOUT_OPTIONS && typeof window.METRO_LAYOUT_OPTIONS === 'object') {
+      opts = { ...opts, ...window.METRO_LAYOUT_OPTIONS };
+    }
+  } catch (_) {}
+  return opts;
+}
+
 export const PROBE_TIMEOUTS_MS = {
   local: 2500,
   cloud: 45000,

@@ -1,5 +1,4 @@
 // metroView.js — SVG renderer for the octilinear Metro view.
-//
 // Uses the same visual tokens as the rest of the app: system font stack,
 // route colors from the workspace, white stop circles, #212529 text, light
 // borders and hover/click info. No external library.
@@ -39,10 +38,7 @@ function stopRouteLabels(geojson, stopId) {
   return [...refs];
 }
 
-/**
- * Render a canonical/LOOM GeoJSON FeatureCollection into the Metro container.
- * Returns { svg, projection, cleanup } or null when there is no data.
- */
+/** Render a canonical/LOOM GeoJSON FeatureCollection into the Metro container. Returns { svg, projection, cleanup } or null when there is no data. */
 export function renderMetro(container, geojson, options = {}) {
   if (!container) return null;
   container.innerHTML = '';
@@ -129,9 +125,10 @@ export function renderMetro(container, geojson, options = {}) {
     const coords = (edge.geometry.coordinates || []).map((c) => project(c[0], c[1]));
     if (coords.length < 2) continue;
     const n = lines.length;
+    const lineSpacing = Number.isFinite(Number(options.lineSpacing)) ? Number(options.lineSpacing) : 100;
     for (let i = 0; i < n; i++) {
       const line = lines[i];
-      const offset = (i - (n - 1) / 2) * 4;
+      const offset = (i - (n - 1) / 2) * lineSpacing;
       // Offset each vertex perpendicular to the segment direction.
       const offsetCoords = coords.map((pt, idx) => {
         const a = coords[Math.max(0, idx - 1)];

@@ -147,6 +147,26 @@ test('applyLateralOffset with single line no offset needed', () => {
   assert.deepEqual(coords, [[0, 0], [1, 0]]);
 });
 
+test('topoArgs passes --max-aggr-dist (-d) when maxAggrDist is valid', () => {
+  const handler = new LoomHandler({ enabled: false });
+  assert.deepEqual(handler.topoArgs({ maxAggrDist: 10 }), ['-d', '10']);
+  assert.deepEqual(handler.topoArgs({ maxAggrDist: 0 }), ['-d', '0']);
+  assert.deepEqual(handler.topoArgs({ maxAggrDist: 1001 }), []);
+  assert.deepEqual(handler.topoArgs({ maxAggrDist: 'abc' }), []);
+  assert.deepEqual(handler.topoArgs({}), []);
+});
+
+test('octiArgs passes --geo-pen when geoPen is valid', () => {
+  const handler = new LoomHandler({ enabled: false });
+  const withPen = handler.octiArgs('cloud-free', { geoPen: 5 });
+  const idx = withPen.indexOf('--geo-pen');
+  assert.ok(idx >= 0, 'geo-pen flag present');
+  assert.equal(withPen[idx + 1], '5');
+  assert.ok(!handler.octiArgs('cloud-free', { geoPen: -1 }).includes('--geo-pen'));
+  assert.ok(!handler.octiArgs('cloud-free', { geoPen: 101 }).includes('--geo-pen'));
+  assert.ok(!handler.octiArgs('cloud-free', {}).includes('--geo-pen'));
+});
+
 test('applyLateralOffset groups by direction key then by full geometry', () => {
   const handler = new LoomHandler({ enabled: false });
   // Lines with different geometries but same direction prefix

@@ -182,6 +182,37 @@ class LoomHandler {
     if (options && Number.isFinite(Number(options.maxGridDist)) && Number(options.maxGridDist) >= 1 && Number(options.maxGridDist) <= 10) {
       args.push('--max-grid-dist', String(Math.floor(Number(options.maxGridDist))));
     }
+    // --geo-pen: keep lines close to their geographic course instead of
+    // letting octi snap nearby parallel branches together.
+    // Parse numeric strings; treat 0 as valid; reject out-of-range and invalid.
+    if (options && options.geoPen !== undefined && options.geoPen !== null && options.geoPen !== '') {
+      let g = Number(options.geoPen);
+      if (typeof options.geoPen === 'string') {
+        const n = Number(options.geoPen);
+        if (Number.isFinite(n)) g = n;
+      }
+      if (Number.isFinite(g) && g >= 0 && g <= 100) {
+        args.push('--geo-pen', String(g));
+      }
+    }
+    return args;
+  }
+
+  topoArgs(options = {}) {
+    const args = [];
+    // -d / --max-aggr-dist: distance (m) below which parallel segments are
+    // merged into one corridor. Lower it to keep nearby branches separate.
+    // Parse numeric strings; treat 0 as valid; reject out-of-range and invalid.
+    if (options && options.maxAggrDist !== undefined && options.maxAggrDist !== null && options.maxAggrDist !== '') {
+      let d = Number(options.maxAggrDist);
+      if (typeof options.maxAggrDist === 'string') {
+        const n = Number(options.maxAggrDist);
+        if (Number.isFinite(n)) d = n;
+      }
+      if (Number.isFinite(d) && d >= 0 && d <= 1000) {
+        args.push('-d', String(d));
+      }
+    }
     return args;
   }
 
@@ -194,11 +225,14 @@ class LoomHandler {
     const input = this.prepareInput(geojson);
     const inputBuf = Buffer.from(JSON.stringify(input));
     const cfg = tierConfig(tier);
-    const options = input.properties && input.properties.options ? input.properties.options : {};
+    // Read effective options: geojson.properties.options first, then top-level request options.
+    const propsOpts = input.properties && input.properties.options ? input.properties.options : {};
+    const topOpts = input.options || {};
+    const options = { ...propsOpts, ...topOpts };
     const stages = [
-      { name: 'topo', args: [] },
+      { name: 'topo', args: this.topoArgs(options) },
       { name: 'loom', args: ['-m', 'comb-no-ilp', '--ilp-solver', 'glpk'] },
-      { name: 'octi', args: this.octiArgs(tier, options || {}) },
+      { name: 'octi', args: this.octiArgs(tier, options) },
     ];
 
     const start = Date.now();

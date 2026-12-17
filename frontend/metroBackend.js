@@ -14,7 +14,7 @@ import {
   stableStringify,
 } from './metroAdapter.js';
 import { snapOctilinear } from './octilinearSnap.js';
-import { getBackends, PROBE_TIMEOUTS_MS, POST_TIMEOUTS_MS } from './metroConfig.js';
+import { getBackends, getLayoutOptions, PROBE_TIMEOUTS_MS, POST_TIMEOUTS_MS } from './metroConfig.js';
 
 export class MemoryLRU {
   constructor(max = 32) {
@@ -104,8 +104,7 @@ export function createMetroRouter(options = {}) {
   async function post(backend, probeResult, input, payloadOptions, timeoutMs) {
     const advertisedTier = probeResult.tier || (backend.kind === 'local' ? 'local-pc' : 'cloud-free');
     const requestedTier = payloadOptions && payloadOptions.requestTier === 'local-pc' ? 'local-pc' : advertisedTier;
-    const bodyOptions = { ...(payloadOptions || {}) };
-    delete bodyOptions.requestTier;
+    const bodyOptions = { ...((payloadOptions && payloadOptions.options) || {}) };
     const res = await timedFetch(fetchImpl, `${backend.url}/api/octilinearize`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -241,8 +240,9 @@ export function createMetroRouter(options = {}) {
   }
 
   async function getMetroLayout(workspace, opts = {}) {
-    const input = opts.geojson || workspaceToLoomGeoJSON(workspace, opts);
-    const payloadOptions = { options: opts.options || {}, requestTier: opts.requestTier };
+    const layoutOptions = { ...getLayoutOptions(), ...(opts.options || {}) };
+    const input = opts.geojson || workspaceToLoomGeoJSON(workspace, { ...opts, ...layoutOptions });
+    const payloadOptions = { options: layoutOptions, requestTier: opts.requestTier };
     const cacheExtra = `${payloadOptions.requestTier || ''}|${stableStringify(payloadOptions.options)}`;
     const key = canonicalHash(input, cacheExtra);
     if (!opts.force) {

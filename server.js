@@ -145,7 +145,16 @@ function createApp(overrides = {}) {
       return res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests', retryable: true, retryAfterSec: rate.retryAfterSec } });
     }
 
-    const cacheKey = hashKey(geojson, effectiveTier, options);
+    // Compute the effective options (from body options and geojson.properties.options)
+    // so the cache key reflects them even when supplied only through geojson.properties.options.
+    const mergedForCache = mergeBodyOptionsIntoGeojson(
+      JSON.parse(JSON.stringify(geojson)),
+      options
+    );
+    const effectiveOptsForCache = (mergedForCache && mergedForCache.properties && mergedForCache.properties.options)
+      ? mergedForCache.properties.options
+      : (options || {});
+    const cacheKey = hashKey(geojson, effectiveTier, effectiveOptsForCache);
     const cached = cache.get(cacheKey);
     if (cached) {
       res.setHeader('X-Metro-Cache', 'hit');

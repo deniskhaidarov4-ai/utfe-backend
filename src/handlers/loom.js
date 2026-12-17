@@ -182,10 +182,6 @@ class LoomHandler {
     if (options && Number.isFinite(Number(options.maxGridDist)) && Number(options.maxGridDist) >= 1 && Number(options.maxGridDist) <= 10) {
       args.push('--max-grid-dist', String(Math.floor(Number(options.maxGridDist))));
     }
-<<<<<<< HEAD
-    // --geo-pen: keep lines close to their geographic course instead of
-    // letting octi snap nearby parallel branches together.
-    // Parse numeric strings; treat 0 as valid; reject out-of-range and invalid.
     if (options && options.geoPen !== undefined && options.geoPen !== null && options.geoPen !== '') {
       let g = Number(options.geoPen);
       if (typeof options.geoPen === 'string') {
@@ -213,10 +209,6 @@ class LoomHandler {
       if (Number.isFinite(d) && d >= 0 && d <= 1000) {
         args.push('-d', String(d));
       }
-=======
-    if (options && Number.isFinite(Number(options.geoPen)) && options.geoPen >= 0 && options.geoPen <= 100) {
-      args.push('--geo-pen', String(Math.round(Number(options.geoPen))));
->>>>>>> ed7a1f28aa34dfea6b81ec74106c811d80e65dae
     }
     return args;
   }
@@ -230,23 +222,12 @@ class LoomHandler {
     const input = this.prepareInput(geojson);
     const inputBuf = Buffer.from(JSON.stringify(input));
     const cfg = tierConfig(tier);
-<<<<<<< HEAD
     // Read effective options: geojson.properties.options first, then top-level request options.
     const propsOpts = input.properties && input.properties.options ? input.properties.options : {};
     const topOpts = input.options || {};
     const options = { ...propsOpts, ...topOpts };
     const stages = [
       { name: 'topo', args: this.topoArgs(options) },
-=======
-    const options = input.properties && input.properties.options ? input.properties.options : {};
-    // Build topo args: pass --max-aggr-dist when options.maxAggrDist is set (including explicit 0).
-    const topoArgs = [];
-    if (options && Number.isFinite(Number(options.maxAggrDist)) && options.maxAggrDist >= 0 && options.maxAggrDist <= 1000) {
-      topoArgs.push('--max-aggr-dist', String(Math.floor(Number(options.maxAggrDist))));
-    }
-    const stages = [
-      { name: 'topo', args: topoArgs },
->>>>>>> ed7a1f28aa34dfea6b81ec74106c811d80e65dae
       { name: 'loom', args: ['-m', 'comb-no-ilp', '--ilp-solver', 'glpk'] },
       { name: 'octi', args: this.octiArgs(tier, options) },
     ];
